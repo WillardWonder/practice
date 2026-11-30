@@ -732,3 +732,11 @@ select.chip option { background: var(--panel); color: var(--text); }
 .nkdot { transform: translate(-50%, -190%); }
 .nkdot::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 9px; background: var(--gold); transform: translateX(-50%); }
 .ptag.me .pd { background: transparent; border: 3px solid var(--green); box-shadow: 0 0 0 2px #000, 0 0 12px rgba(34,197,94,.8); min-width: 30px; height: 30px; border-radius: 50%; }
+/* in tight photos, labels sit over the next girl's face: only the dot is tappable */
+.fsview .ptag { pointer-events: none; }
+.fsview .ptag .pd { pointer-events: auto; }
+.fsview .ptag .pn { opacity: .9; font-size: 10px; }
+/* the dot's centre sits exactly on the tapped point (label hangs below it) */
+.ptag { transform: translate(-50%, -13px); transform-origin: 50% 13px; }
+.fsinner .ptag { transform: translate(-50%, -13px) scale(var(--inv, 1)); }
+.tagme .fsinner .ptag.me { transform: translate(-50%, -15px) scale(var(--inv, 1)); transform-origin: 50% 15px; }

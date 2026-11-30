@@ -591,15 +591,41 @@ function naturalGroups(ys, k) {
 export function rowsFromTags(tags, n) {
   if (!tags.length) return Array.from({ length: n }, () => []);
   const byY = tags.slice().sort((a, b) => a.y - b.y), ys = byY.map(t => t.y);
-  // Try the most rows first; keep a split only if every pair of neighbouring rows is clearly apart:
-  // centres at least 3% of the photo apart and well beyond how much faces wobble within a row.
+  const stat = (g) => { const v = g.map(t => t.y), mu = v.reduce((x, y) => x + y, 0) / v.length; return { mu, sd: Math.sqrt(v.reduce((x, y) => x + (y - mu) ** 2, 0) / v.length) }; };
+  // 1) Find height bands: the most groups (up to 6) where neighbouring groups are clearly apart.
   let groups = [byY];
-  for (let k = Math.min(n, byY.length); k > 1; k--) {
-    const cuts = naturalGroups(ys, k);
-    const stats = cuts.map(([i, j]) => { const v = ys.slice(i, j), mu = v.reduce((x, y) => x + y, 0) / v.length; return { mu, sd: Math.sqrt(v.reduce((x, y) => x + (y - mu) ** 2, 0) / v.length) }; });
-    const ok = stats.slice(1).every((st, q) => { const d = st.mu - stats[q].mu; return d >= 3 && d >= 2.5 * Math.max(0.4, (st.sd + stats[q].sd) / 2); });
-    if (ok) { groups = cuts.map(([i, j]) => byY.slice(i, j)); break; }
+  for (let k = Math.min(6, byY.length); k > 1; k--) {
+    const cuts = naturalGroups(ys, k), G = cuts.map(([i, j]) => byY.slice(i, j)), S = G.map(stat);
+    if (S.slice(1).every((st, q) => { const d = st.mu - S[q].mu; return d >= 3 && d >= 2.5 * Math.max(0.4, (st.sd + S[q].sd) / 2); })) { groups = G; break; }
   }
+  // 2) A band can't be its own row if nobody in it stands in front of / behind anyone in the next band
+  //    (e.g. a tall coach at the end of the back row). Merge those, then merge down to the number of rows.
+  const clash = (A, B) => A.some(a => B.some(b => Math.abs(a.x - b.x) < 2.5));
+  while (groups.length > 1) {
+    const pairs = groups.slice(1).map((g, q) => ({ q, d: stat(g).mu - stat(groups[q]).mu, c: clash(g, groups[q]) }));
+    // only the topmost band can be a "taller person" band (q === 0 is the highest band in the photo)
+    let pick = pairs.filter(p => p.q === 0 && !p.c && p.d < 4.5 && groups[0].length <= 2)[0];
+    if (!pick && groups.length > n) pick = pairs.sort((a, b) => (a.c - b.c) || (a.d - b.d))[0];
+    if (!pick) break;
+    groups.splice(pick.q, 2, [...groups[pick.q], ...groups[pick.q + 1]]);
+  }
+  // 3) Two people in one row never stand in line (same left/right spot). If they do, the one farther from the
+  //    row's height belongs to the row above or below (e.g. a girl half-hidden right behind a kneeling girl).
+  for (let guard = 0; guard < 60 && groups.length > 1; guard++) {
+    let moved = false;
+    for (let q = 0; q < groups.length && !moved; q++) {
+      const g = groups[q], mu = stat(g).mu;
+      for (let i = 0; i < g.length && !moved; i++) for (let j = i + 1; j < g.length && !moved; j++) {
+        if (Math.abs(g[i].x - g[j].x) >= 2.2) continue;
+        const odd = Math.abs(g[i].y - mu) >= Math.abs(g[j].y - mu) ? g[i] : g[j];
+        const to = odd.y < mu ? q - 1 : q + 1; // smaller y = higher in the photo = farther back
+        if (to < 0 || to >= groups.length || groups[to].some(t => Math.abs(t.x - odd.x) < 2.2)) continue;
+        g.splice(g.indexOf(odd), 1); groups[to].push(odd); moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  groups = groups.filter(g => g.length);
   const rows = groups.reverse().map(g => g.filter(t => !(t.row >= 0 && t.row < n)));
   while (rows.length < n) rows.push([]);
   tags.filter(t => t.row >= 0 && t.row < n).forEach(t => rows[t.row].push(t)); // coach moved her by hand
@@ -744,7 +770,9 @@ export async function viewLineup(main, user) {
     const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
       if (down && !down.moved && e.type === 'pointerup') {
         const p = local(e), now = Date.now();
-        const tagEl = down.target.closest && down.target.closest('[data-tag]');
+        let tagEl = down.target.closest && down.target.closest('[data-tag]');
+        // faces are tiny when zoomed out: only count it as "this tag" if the tap is on the dot's centre
+        if (tagEl) { const d = tagEl.querySelector('.pd').getBoundingClientRect(); if (Math.hypot(e.clientX - (d.left + d.width / 2), e.clientY - (d.top + d.height / 2)) > 7) tagEl = null; }
         if (tagEl) { const i = +tagEl.dataset.tag, t = L.tags[i]; tagSheet(t.x, t.y, i); }
         else if (now - lastTap < 300) { zoomAt(sc > 1.5 ? 1 / sc : 2.5, p[0], p[1]); lastTap = 0; clearTimeout(down.timer); }
         else { lastTap = now; const r = img.getBoundingClientRect(); const cx = e.clientX, cy = e.clientY;
