@@ -38,6 +38,7 @@ window.addEventListener('beforeunload', () => { flushSave(); });
 
 // ---- Router ----------------------------------------------------------
 async function route() {
+  document.querySelectorAll('.fsview, .namekey').forEach(x => x.remove()); document.body.classList.remove('printing-key');
   if (!booted) { app.innerHTML = `<div class="login"><div class="muted">Loading…</div></div>`; return; }
   await flushSave();
   teardownLive();

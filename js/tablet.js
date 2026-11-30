@@ -4,7 +4,7 @@
 import { esc, $, toast, modal } from './ui.js';
 import { store } from './store.js';
 import { keepAwake } from './audio.js';
-import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes } from './roster.js';
+import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes, photoStatus, tagMePhoto } from './roster.js';
 import { TEAM_NAME, MOTTO } from './config.js';
 
 const KEY = 'practice-tablet';
@@ -74,6 +74,7 @@ export async function viewTablet(app) {
 
   // ---- 1. Name grid
   function home() {
+    document.querySelector('.tagme')?.remove();
     clearTimeout(idleT); q = ''; $('#tbody').oninput = null;
     const waiting = athletes.filter(a => !isHere(recOf(a.id))), done = athletes.filter(a => isHere(recOf(a.id)));
     $('#tc').innerHTML = `<b>${done.length}</b> checked in`;
@@ -119,7 +120,7 @@ export async function viewTablet(app) {
       if (!warned && p && Math.abs(n - p) > 8) { warned = true; const wn = $('#twarn'); wn.textContent = 'That\'s a big change from last time. Check the scale and your number. Tap Next again if it\'s right.'; wn.classList.remove('hidden'); return; }
       nb.disabled = true;
       try { await save(a.id, { weight: n, here: undefined }); } catch (err) { nb.disabled = false; return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
-      if (needsSizes(a)) sizes(a); else feel(a);
+      if (needsSizes(a)) sizes(a); else afterSizes(a);
     };
   }
 
@@ -133,12 +134,20 @@ export async function viewTablet(app) {
     bindSizeRows($('#tbody'));
     $('#tbody').onclick = async (e) => {
       idle(60000);
-      if (e.target.closest('[data-skip]')) return feel(a);
+      if (e.target.closest('[data-skip]')) return afterSizes(a);
       const nb = e.target.closest('[data-next]'); if (!nb) return;
       nb.disabled = true;
       try { await saveSizes(a, readSizeRows($('#tbody'))); } catch (err) { nb.disabled = false; return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
-      feel(a);
+      afterSizes(a);
     };
+  }
+
+  // ---- 2c. Team photo: tap your face (only if there's a photo and she isn't in it yet)
+  async function afterSizes(a) {
+    clearTimeout(idleT);
+    let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
+    if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); }
+    feel(a);
   }
 
   // ---- 3. Feel + word (optional)

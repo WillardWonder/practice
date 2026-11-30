@@ -353,6 +353,7 @@ export async function viewWeighIn(main, user) {
         <div class="small muted">${p ? `Last: ${p.weight} on ${fmtDate(p.date)}` : 'First weigh-in'}</div>
         ${sizeRows(a)}
         <button class="btn go xl" data-act="wsave" style="width:100%">✓ Check in</button>
+        <button class="btn hidden" data-act="wphoto">📷 Check in + tap her face in the team photo</button>
         <button class="btn ghost" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
         ${isIn(a.id) ? '<button class="btn ghost sm" data-act="wabs" style="color:#fca5a5">Undo check-in (she\'s not here)</button>' : ''}</div>`,
       onAction: async (act, el, w, close) => {
@@ -362,7 +363,9 @@ export async function viewWeighIn(main, user) {
         try { await saveRec(a.id, { weight: n, absent: undefined }); await saveSizes(a, readSizeRows(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
         close(); q = ''; $('#wq').value = ''; draw(); toast(`${a.first} checked in at ${n}`, 'success');
         if (act === 'wmore') openGoal(a);
+        if (act === 'wphoto') { const r = await tagMePhoto(a, wSite); if (r === 'tagged') toast(`${a.first} tagged in the team photo`, 'success'); }
       } });
+    photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) m.el.querySelector('[data-act=wphoto]')?.classList.remove('hidden'); }).catch(() => {});
     bindSizeRows(m.el);
     const inp = m.el.querySelector('#ww'); setTimeout(() => { inp.focus(); inp.select(); }, 60);
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-act=wsave]').click(); } };
@@ -397,6 +400,7 @@ export async function viewWeighIn(main, user) {
           else await saveSizes(a, sizes);
           await saveRec(a.id, { weight: n, absent: undefined });
           close(); draw(); toast(`${first} ${last} added and checked in at ${n}`, 'success');
+          photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) tagMePhoto(a, wSite); }).catch(() => {});
         } catch (e) { el.disabled = false; toast('Not saved: ' + (e.code || e.message), 'error'); }
       } });
     bindSizeRows(m.el);
@@ -573,17 +577,33 @@ async function photoRemove(id) { try { await store.del('lineupphotos', id); } ca
 
 // Turn face taps into rows: split by the biggest vertical gaps, front row = lowest in the photo,
 // then left to right within each row.
+// Best split of sorted values into k groups (least total spread), by dynamic programming.
+function naturalGroups(ys, k) {
+  const m = ys.length, pre = [0], pre2 = [0];
+  ys.forEach(v => { pre.push(pre[pre.length - 1] + v); pre2.push(pre2[pre2.length - 1] + v * v); });
+  const sse = (i, j) => { const n = j - i, s1 = pre[j] - pre[i]; return pre2[j] - pre2[i] - s1 * s1 / n; }; // values i..j-1
+  const D = Array.from({ length: k + 1 }, () => Array(m + 1).fill(Infinity)), C = Array.from({ length: k + 1 }, () => Array(m + 1).fill(0));
+  D[0][0] = 0;
+  for (let g = 1; g <= k; g++) for (let j = g; j <= m; j++) for (let i = g - 1; i < j; i++) { const v = D[g - 1][i] + sse(i, j); if (v < D[g][j]) { D[g][j] = v; C[g][j] = i; } }
+  const cuts = []; let j = m; for (let g = k; g > 0; g--) { const i = C[g][j]; cuts.unshift([i, j]); j = i; }
+  return cuts;
+}
 export function rowsFromTags(tags, n) {
   if (!tags.length) return Array.from({ length: n }, () => []);
-  const byY = tags.slice().sort((a, b) => a.y - b.y);
-  const k = Math.min(n, byY.length);
-  // Only split where faces are clearly at different heights (rows are usually 10-20% of the photo apart,
-  // faces in one row wobble a few %), so a half-tagged photo never breaks one row in two.
-  const gaps = byY.slice(1).map((t, i) => ({ i: i + 1, g: t.y - byY[i].y })).filter(x => x.g >= 6).sort((a, b) => b.g - a.g).slice(0, k - 1).map(x => x.i).sort((a, b) => a - b);
-  const groups = []; let start = 0; [...gaps, byY.length].forEach(cut => { groups.push(byY.slice(start, cut)); start = cut; });
-  const rows = groups.reverse().map(g => g.sort((a, b) => a.x - b.x).map(t => ({ id: t.id || null, name: t.name })));
+  const byY = tags.slice().sort((a, b) => a.y - b.y), ys = byY.map(t => t.y);
+  // Try the most rows first; keep a split only if every pair of neighbouring rows is clearly apart:
+  // centres at least 3% of the photo apart and well beyond how much faces wobble within a row.
+  let groups = [byY];
+  for (let k = Math.min(n, byY.length); k > 1; k--) {
+    const cuts = naturalGroups(ys, k);
+    const stats = cuts.map(([i, j]) => { const v = ys.slice(i, j), mu = v.reduce((x, y) => x + y, 0) / v.length; return { mu, sd: Math.sqrt(v.reduce((x, y) => x + (y - mu) ** 2, 0) / v.length) }; });
+    const ok = stats.slice(1).every((st, q) => { const d = st.mu - stats[q].mu; return d >= 3 && d >= 2.5 * Math.max(0.4, (st.sd + stats[q].sd) / 2); });
+    if (ok) { groups = cuts.map(([i, j]) => byY.slice(i, j)); break; }
+  }
+  const rows = groups.reverse().map(g => g.filter(t => !(t.row >= 0 && t.row < n)));
   while (rows.length < n) rows.push([]);
-  return rows;
+  tags.filter(t => t.row >= 0 && t.row < n).forEach(t => rows[t.row].push(t)); // coach moved her by hand
+  return rows.map(g => g.sort((a, b) => a.x - b.x).map(t => ({ id: t.id || null, name: t.name })));
 }
 
 const ROW_NAMES = (n) => n === 1 ? ['From left'] : Array.from({ length: n }, (_, i) => i === 0 ? 'Front row' : i === n - 1 ? 'Back row' : ['Second row', 'Third row', 'Fourth row'][i - 1]);
@@ -629,7 +649,7 @@ export async function viewLineup(main, user) {
       <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? 'Merrill High School Girls Wrestling')}"></label>
       <label class="field"><span class="tiny">Photo by (the paper credits this)</span><input class="input" id="lph" value="${esc(L.photographer || '')}" placeholder="Photographer's name"></label></div>
     <div class="card" style="margin-bottom:12px"><div class="row wrap between" style="gap:8px"><b>📷 Tag the team photo</b>
-        <span class="row" style="gap:6px"><label class="btn primary sm"><span id="lupl">Upload photo</span><input type="file" id="lphoto" accept="image/*" hidden></label><button class="btn sm ghost hidden" id="lphdel">Remove photo</button></span></div>
+        <span class="row" style="gap:6px"><label class="btn primary sm"><span id="lupl">Upload photo</span><input type="file" id="lphoto" accept="image/*" hidden></label><button class="btn sm hidden" id="lkey">🔢 Name key</button><button class="btn sm ghost hidden" id="lphdel">Remove photo</button></span></div>
       <div class="small muted" style="margin-top:6px">Upload the photo, then tap it to open <b>full screen</b>. Pinch or double-tap to zoom, tap each face, and pick or type her name. Rows and left-to-right order build themselves. Saved for every coach. <span id="lsave"></span> <a href="#/phototest" style="color:var(--gold)">Upload not working? Run the photo test</a></div>
       <div class="phprev hidden" id="phwrap"><div class="ph" id="ph"><img id="phimg" alt="Team photo"><div id="phtags"></div></div><div class="phopen">⤢ Tap to tag full screen</div></div></div>
     <div class="small muted" style="margin-bottom:8px" id="lhow">No photo? Tap a row, then tap names in order from <b>left to right</b> as you look at the photo. Drag a name to fix the order; ✕ removes it.</div>
@@ -666,9 +686,24 @@ export async function viewLineup(main, user) {
   const showPhoto = (p) => {
     photo = p; if (!p) return;
     $('#phimg').src = p.data;
-    ['phwrap', 'lphdel'].forEach(id => $('#' + id).classList.remove('hidden')); $('#lupl').textContent = 'Replace photo';
+    ['phwrap', 'lphdel', 'lkey'].forEach(id => $('#' + id).classList.remove('hidden')); $('#lupl').textContent = 'Replace photo';
   };
   photoLoad(lineupId(L.site)).then(showPhoto);
+  // Name key: numbered dots on the photo + the names row by row (front to back, left to right). Printable.
+  $('#lkey').onclick = () => {
+    if (!photo) return;
+    const names = ROW_NAMES(L.rowsCount); let n = 0; const num = {};
+    L.rows.forEach(r => r.forEach(x => { num[(x.id || '') + '|' + x.name] = ++n; }));
+    const fs = document.createElement('div'); fs.className = 'namekey';
+    fs.innerHTML = `<div class="nkbar no-print"><b>Name key</b><span class="grow"></span><button class="btn sm" data-k="print">🖨 Print</button><button class="btn primary sm" data-k="x">Done</button></div>
+      <div class="nkpage"><div class="nkimg"><img src="${photo.data}" alt="Team photo">${L.tags.map(t => `<span class="nkdot" style="left:${t.x}%;top:${t.y}%">${num[(t.id || '') + '|' + t.name] || ''}</span>`).join('')}</div>
+      <h2>${esc(L.team || 'Merrill High School Girls Wrestling')}</h2>
+      ${L.rows.map((r, i) => r.length ? `<div class="nkrow"><b>${names[i]}${L.rowsCount > 1 ? ', from left' : ''}:</b> ${r.map(x => `<span><i>${num[(x.id || '') + '|' + x.name]}</i>${esc(x.name)}</span>`).join('')}</div>` : '').join('')}
+      ${L.photographer ? `<div class="small">Photo by ${esc(L.photographer)}</div>` : ''}
+      <div class="nkcap"><div class="tiny">Caption for the paper</div>${esc(caption())}</div></div>`;
+    document.body.appendChild(fs); document.body.classList.add('printing-key');
+    fs.onclick = (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'print') window.print(); if (k === 'x') { fs.remove(); document.body.classList.remove('printing-key'); } };
+  };
   $('#lphoto').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     $('#lupl').textContent = 'Uploading…';
@@ -789,6 +824,14 @@ export async function viewLineup(main, user) {
     if (add) { if (L.tags.length) return toast('You\'re tagging the photo. Tap her face in the photo instead.', 'error'); const a = athletes.find(x => x.id === add.dataset.add); L.rows[L.cur].push({ id: a.id, name: full(a) }); draw(); return; }
     if (e.target.closest('[data-act=rm]')) { const r = +e.target.closest('[data-row]').dataset.row, k = +e.target.closest('[data-k]').dataset.k;
       if (L.tags.length) { const x = L.rows[r][k]; const ti = L.tags.findIndex(t => (t.id || null) === (x.id || null) && t.name === x.name); if (ti >= 0) L.tags.splice(ti, 1); } else L.rows[r].splice(k, 1); draw(); return; }
+    const chip = e.target.closest('.lchip');
+    if (chip && L.tags.length) { const r = +chip.closest('[data-row]').dataset.row, x = L.rows[r][+chip.dataset.k];
+      const t = L.tags.find(z => (z.id || null) === (x.id || null) && z.name === x.name); if (!t) return;
+      const names = ROW_NAMES(L.rowsCount);
+      modal({ title: `Move ${esc(x.name)}`, body: `<div class="stack">${names.map((nm, i) => `<button class="btn lg ${i === r ? 'primary' : ''}" data-act="mv" data-r="${i}" style="width:100%">${nm}${i === r ? ' (now)' : ''}</button>`).join('')}
+          ${t.row != null ? '<button class="btn ghost" data-act="auto" style="width:100%">Let the photo decide</button>' : ''}</div>`,
+        onAction: (act, el, w, close) => { if (act === 'mv') t.row = +el.dataset.r; if (act === 'auto') delete t.row; if (act === 'mv' || act === 'auto') { close(); draw(); } } });
+      return; }
     const row = e.target.closest('.lrow'); if (row && !e.target.closest('.lchip')) { L.cur = +row.dataset.row; draw(); }
   };
   draw();
@@ -1112,4 +1155,79 @@ export async function viewPhotoTest(main, user) {
     e.target.value = '';
   };
   $('#ptcopy').onclick = async () => { const t = 'Photo test\n' + lines.join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied', 'success'); } catch { prompt('Copy this:', t); } };
+}
+
+// ---- "Tap your face": tag one girl in the team photo (used at check-in on the tablet and phone).
+let photoCache = { id: null, photo: null, at: 0 };
+async function teamPhoto(site) {
+  const id = lineupId(site);
+  if (photoCache.id === id && Date.now() - photoCache.at < 10 * 60000) return photoCache.photo;
+  const photo = await photoLoad(id); photoCache = { id, photo, at: Date.now() }; return photo;
+}
+// Is there a team photo, and is this girl already in it?
+export async function photoStatus(a, site) {
+  const photo = await teamPhoto(site); if (!photo) return { photo: false };
+  const L = await loadLineup(site);
+  return { photo: true, tagged: !!L?.tags?.some(t => t.id === a.id) };
+}
+// Resolves 'tagged' | 'skipped' | 'nophoto'.
+export async function tagMePhoto(a, site, { kiosk = false } = {}) {
+  const photo = await teamPhoto(site); if (!photo) return 'nophoto';
+  const L0 = (await loadLineup(site)) || {};
+  const others = (L0.tags || []).filter(t => t.id !== a.id);
+  return new Promise((resolve) => {
+    const fs = document.createElement('div'); fs.className = 'fsview tagme' + (kiosk ? ' kiosk' : '');
+    fs.innerHTML = `<div class="fsbar"><b>Tap ${esc(a.first)}'s face</b><span class="grow"></span>
+        <button class="btn sm" data-z="-">−</button><button class="btn sm" data-z="+">＋</button><button class="btn sm" data-z="0">Fit</button></div>
+      <div class="fsstage" id="tmstage"><div class="fsinner" id="tminner"><img src="${photo.data}" id="tmimg" draggable="false">
+        <div>${others.map(t => `<span class="ptag dim" style="left:${t.x}%;top:${t.y}%"><span class="pd"></span><span class="pn">${esc(t.name.split(' ')[0])}</span></span>`).join('')}</div>
+        <span class="ptag me hidden" id="tmpin"><span class="pd"></span><span class="pn">${esc(a.first)}</span></span></div></div>
+      <div class="tmbar"><button class="btn ghost" data-act="skip">${kiosk ? "I'm not in it / skip" : 'Skip'}</button><span class="small muted" id="tmhint">Pinch or ＋ to zoom in, then tap the face.</span><button class="btn go lg" data-act="ok" disabled>✓ That's ${esc(a.first)}</button></div>`;
+    document.body.appendChild(fs);
+    const stage = fs.querySelector('#tmstage'), inner = fs.querySelector('#tminner'), img = fs.querySelector('#tmimg'), pin = fs.querySelector('#tmpin');
+    let sc = 1, tx = 0, ty = 0, pick = null;
+    const apply = () => { inner.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; inner.style.setProperty('--inv', 1 / sc); };
+    const fit = () => { const r = stage.getBoundingClientRect(); const b = Math.min(r.width / photo.w, r.height / photo.h); inner.style.width = photo.w * b + 'px'; inner.style.height = photo.h * b + 'px'; sc = 1; tx = (r.width - photo.w * b) / 2; ty = (r.height - photo.h * b) / 2; apply(); };
+    const zoomAt = (f, cx, cy) => { const n = Math.max(1, Math.min(8, sc * f)); const k = n / sc; tx = cx - (cx - tx) * k; ty = cy - (cy - ty) * k; sc = n; if (sc === 1) fit(); else apply(); };
+    const local = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const pts = new Map(); let down = null, pinch = null;
+    stage.addEventListener('pointerdown', (e) => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e));
+      if (pts.size === 1) down = { p: local(e), tx, ty, moved: false };
+      if (pts.size === 2) { const [p1, p2] = [...pts.values()]; pinch = { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), sc, tx, ty, m: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2] }; down = null; } });
+    stage.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, local(e));
+      if (pinch && pts.size >= 2) { const [p1, p2] = [...pts.values()]; const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]); const n = Math.max(1, Math.min(8, pinch.sc * d / pinch.d)); const k = n / pinch.sc;
+        sc = n; tx = (p1[0] + p2[0]) / 2 - (pinch.m[0] - pinch.tx) * k; ty = (p1[1] + p2[1]) / 2 - (pinch.m[1] - pinch.ty) * k; apply(); return; }
+      if (down) { const p = local(e); const dx = p[0] - down.p[0], dy = p[1] - down.p[1]; if (Math.hypot(dx, dy) > 8) down.moved = true; if (down.moved && sc > 1) { tx = down.tx + dx; ty = down.ty + dy; apply(); } } });
+    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null;
+      if (down && !down.moved && e.type === 'pointerup') { const r = img.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          pick = { x: Math.round((e.clientX - r.left) / r.width * 1000) / 10, y: Math.round((e.clientY - r.top) / r.height * 1000) / 10 };
+          pin.style.left = pick.x + '%'; pin.style.top = pick.y + '%'; pin.classList.remove('hidden');
+          fs.querySelector('[data-act=ok]').disabled = false; fs.querySelector('#tmhint').textContent = 'Not quite? Tap again to move it.';
+          if (sc < 1.6) zoomAt(2.2 / sc, ...local(e)); } }
+      if (pts.size === 0) down = null; };
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+    stage.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, p[0], p[1]); }, { passive: false });
+    const done = (v) => { fs.remove(); window.removeEventListener('resize', fit); resolve(v); };
+    fs.onclick = async (e) => {
+      const z = e.target.closest('[data-z]')?.dataset.z; if (z) { const r = stage.getBoundingClientRect(); if (z === '0') fit(); else zoomAt(z === '+' ? 1.5 : 1 / 1.5, r.width / 2, r.height / 2); return; }
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'skip') return done('skipped');
+      if (act === 'ok' && pick) {
+        e.target.closest('button').disabled = true;
+        try {
+          // Re-read just before saving so two devices tagging at once don't erase each other.
+          const L = (await loadLineup(site)) || { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: site || 'all', notPictured: true, extras: [] };
+          L.site ||= site || 'all'; L.rowsCount ||= 3;
+          L.tags = (L.tags || []).filter(t => t.id !== a.id); L.tags.push({ ...pick, id: a.id, name: full(a) });
+          L.rows = rowsFromTags(L.tags, L.rowsCount);
+          const { savedAt, ...state } = L; await store.put('lineups', lineupId(L.site), { state, site: L.site });
+          try { localStorage.setItem('practice-lineup', JSON.stringify({ ...L, savedAt: Date.now() })); } catch {}
+          done('tagged');
+        } catch (err) { e.target.closest('button').disabled = false; toast('Not saved: ' + (err.code || err.message), 'error'); }
+      }
+    };
+    window.addEventListener('resize', fit);
+    if (img.complete) fit(); else img.onload = fit;
+  });
 }
