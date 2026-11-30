@@ -9,7 +9,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const full = (a) => `${a.first} ${a.last}`.trim();
 // Two sizes per girl, picked right at weigh-in: Singlet and Gear (shirt/hoodie).
 export const SIZES = ['YL', 'XS', 'S', 'M', 'L', 'XL', '2XL'];
-export const SIZE_KINDS = [{ key: 'Singlet', label: 'Singlet', hint: '1 size up from swimsuit' }, { key: 'Gear', label: 'Shirt / hoodie', hint: '' }];
+export const SIZE_KINDS = [{ key: 'Singlet', label: 'Singlet', hint: '1 up from swimsuit' }, { key: 'Gear', label: 'Top', hint: 'hoodie / shirt' }, { key: 'Shorts', label: 'Shorts', hint: '' }];
 export const getSize = (a, key) => { const v = key === 'Gear' ? (a.sizes?.Gear || a.sizes?.['T-shirt'] || a.sizes?.Hoodie) : a.sizes?.[key]; return v && v !== '?' ? v : ''; };
 export const needsSizes = (a) => SIZE_KINDS.some(k => !getSize(a, k.key));
 export const sizeRows = (a) => `<div class="szdd">${SIZE_KINDS.map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint ? ` <small>${k.hint}</small>` : ''}</span>
@@ -808,7 +808,7 @@ export async function viewSizes(main, user) {
   const sel = (a, k) => `<select class="szsel ${getSize(a, k) ? '' : 'need'}" data-a="${a.id}" data-k="${k}"><option value="">—</option>${SIZES.map(z => `<option ${getSize(a, k) === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`;
   const draw = () => {
     $('#szt').innerHTML = totals();
-    $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh"><span>Name</span><span>Singlet</span><span>Shirt/hoodie</span></div>${list().map(a => `<div class="szrow2"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${sel(a, 'Singlet')}${sel(a, 'Gear')}</div>`).join('')}</div>`
+    $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh"><span>Name</span>${SIZE_KINDS.map(k => `<span>${k.label}</span>`).join('')}</div>${list().map(a => `<div class="szrow2"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${SIZE_KINDS.map(k => sel(a, k.key)).join('')}</div>`).join('')}</div>`
       : '<div class="empty">No active wrestlers yet.</div>';
   };
   main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under her weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
@@ -819,7 +819,7 @@ export async function viewSizes(main, user) {
   bindSort(main, draw);
   $('#szs') && ($('#szs').onchange = (e) => { site = e.target.value; draw(); });
   $('#szcsv').onclick = () => {
-    const rows = [['last', 'first', 'grade', 'weight', 'singlet', 'shirt/hoodie']].concat(list().map(a => [a.last, a.first, a.grade || '', last[a.id]?.weight ?? '', getSize(a, 'Singlet'), getSize(a, 'Gear')]));
+    const rows = [['last', 'first', 'grade', 'weight', 'singlet', 'top (hoodie/shirt)', 'shorts']].concat(list().map(a => [a.last, a.first, a.grade || '', last[a.id]?.weight ?? '', ...SIZE_KINDS.map(k => getSize(a, k.key))]));
     download(`sizes-${today()}.csv`, rows.map(r => r.map(v => `"${String(v ?? '')}"`).join(',')).join('\n'), 'text/csv');
   };
   $('#szl').onchange = async (e) => {

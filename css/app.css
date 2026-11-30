@@ -698,3 +698,8 @@ select.chip option { background: var(--panel); color: var(--text); }
 .tab-sz .szf select { padding: 20px 14px; font-size: 24px; border-radius: 16px; }
 .sortsel { width: auto; flex: none; max-width: 200px; }
 .szf > span { min-height: 30px; }
+.szdd { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.szf select { padding: 12px 6px; font-size: 16px; }
+.szh, .szrow2 { grid-template-columns: 1fr 64px 64px 64px; gap: 6px; }
+.szsel { padding: 8px 2px; font-size: 14px; }
+.tab-sz .szdd { gap: 12px; }
