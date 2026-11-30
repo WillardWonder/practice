@@ -654,3 +654,11 @@ select.chip option { background: var(--panel); color: var(--text); }
 .tstep.done { padding-top: 14px; padding-bottom: 14px; }
 .btn.rec { background: #7f1d1d; border-color: #ef4444; color: #fff; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(239,68,68,.15); } }
+/* singlet size at check-in */
+.szbox { text-align: left; padding: 10px 12px; border-radius: 14px; border: 1.5px solid rgba(250,204,21,.45); background: rgba(250,204,21,.06); }
+.szbox.set { border-color: var(--line); background: transparent; }
+.szpick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.szpick .sz { min-width: 44px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-weight: 800; cursor: pointer; }
+.szpick .sz.on { background: var(--gold); border-color: var(--gold); color: #111; }
+.szmiss { color: #fde68a; font-weight: 700; }
+.tab-sizes button { min-width: 84px; padding: 18px 16px; font-size: 22px; }

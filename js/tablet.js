@@ -4,7 +4,7 @@
 import { esc, $, toast, modal } from './ui.js';
 import { store } from './store.js';
 import { keepAwake } from './audio.js';
-import { WORDS, FACES, isHere } from './roster.js';
+import { WORDS, FACES, isHere, SINGLET, SINGLET_SIZES, SINGLET_TIP, saveSize } from './roster.js';
 import { TEAM_NAME, MOTTO } from './config.js';
 
 const KEY = 'practice-tablet';
@@ -119,6 +119,28 @@ export async function viewTablet(app) {
       if (!warned && p && Math.abs(n - p) > 8) { warned = true; const wn = $('#twarn'); wn.textContent = 'That\'s a big change from last time. Check the scale and your number. Tap Next again if it\'s right.'; wn.classList.remove('hidden'); return; }
       nb.disabled = true;
       try { await save(a.id, { weight: n, here: undefined }); } catch (err) { nb.disabled = false; return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
+      const sz = a.sizes?.[SINGLET];
+      if (!sz || sz === '?') singlet(a); else feel(a);
+    };
+  }
+
+  // ---- 2b. Singlet size (asked until she has one)
+  function singlet(a) {
+    idle(60000);
+    let pick = '';
+    $('#tbody').innerHTML = `<div class="tab-step">
+      <h1 class="tab-hi">Singlet size</h1><div class="tab-sub">${SINGLET_TIP}<br><span style="font-size:16px">Wear a medium swimsuit? Pick <b>L</b>.</span></div>
+      <div class="tab-words tab-sizes">${SINGLET_SIZES.map(z => `<button data-z="${z}">${z}</button>`).join('')}</div>
+      <div class="tab-actions"><button class="tab-btn ghost" data-z="?">Not sure, ask coach</button><button class="tab-btn go" data-next disabled>Next ✓</button></div></div>`;
+    $('#tbody').onclick = async (e) => {
+      idle(60000);
+      const zb = e.target.closest('[data-z]');
+      if (zb) { pick = zb.dataset.z; $$t('.tab-sizes [data-z]').forEach(x => x.classList.toggle('on', x === zb));
+        if (pick === '?') { try { await saveSize(a, SINGLET, '?'); } catch {} return feel(a); }
+        $('[data-next]').disabled = false; return; }
+      const nb = e.target.closest('[data-next]'); if (!nb || nb.disabled || !pick) return;
+      nb.disabled = true;
+      try { await saveSize(a, SINGLET, pick); } catch (err) { nb.disabled = false; return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
       feel(a);
     };
   }
