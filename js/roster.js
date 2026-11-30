@@ -7,15 +7,22 @@ import { LEVELS } from './seed.js';
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const full = (a) => `${a.first} ${a.last}`.trim();
-// Singlet size is asked at check-in until she has one.
-export const SINGLET = 'Singlet';
-export const SINGLET_SIZES = ['YS', 'YM', 'YL', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
-export const SINGLET_TIP = 'Pick ONE SIZE UP from your swimsuit size.';
-export async function saveSize(a, item, z) {
-  a.sizes = { ...(a.sizes || {}), [item]: z };
-  const { id, updatedAt, by, ...data } = a; await store.put('athletes', a.id, data);
+// Two sizes per girl, picked right at weigh-in: Singlet and Gear (shirt/hoodie).
+export const SIZES = ['YL', 'XS', 'S', 'M', 'L', 'XL', '2XL'];
+export const SIZE_KINDS = [{ key: 'Singlet', label: 'Singlet', hint: '1 size up from swimsuit' }, { key: 'Gear', label: 'Shirt / hoodie', hint: '' }];
+export const getSize = (a, key) => { const v = key === 'Gear' ? (a.sizes?.Gear || a.sizes?.['T-shirt'] || a.sizes?.Hoodie) : a.sizes?.[key]; return v && v !== '?' ? v : ''; };
+export const needsSizes = (a) => SIZE_KINDS.some(k => !getSize(a, k.key));
+export const sizeRows = (a) => `<div class="szdd">${SIZE_KINDS.map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint ? ` <small>${k.hint}</small>` : ''}</span>
+  <select data-kind="${k.key}"><option value="">Pick size ▾</option>${SIZES.map(z => `<option ${getSize(a, k.key) === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>`).join('')}</div>`;
+export const bindSizeRows = (root) => { root.querySelectorAll('.szdd select').forEach(sl => sl.onchange = () => sl.parentElement.classList.toggle('need', !sl.value)); };
+export const readSizeRows = (root) => Object.fromEntries([...root.querySelectorAll('.szdd select')].map(sl => [sl.dataset.kind, sl.value]));
+// Save picked sizes onto her roster record (only if something changed).
+export async function saveSizes(a, picked) {
+  const next = { ...(a.sizes || {}) }; let changed = false;
+  for (const [k, v] of Object.entries(picked)) if (v && v !== getSize(a, k)) { next[k] = v; changed = true; }
+  if (!changed) return;
+  a.sizes = next; const { id, updatedAt, by, ...data } = a; await store.put('athletes', a.id, data);
 }
-const singletChips = (cur) => `<div class="szpick">${SINGLET_SIZES.map(z => `<button type="button" class="sz ${cur === z ? 'on' : ''}" data-sz="${z}">${z}</button>`).join('')}<button type="button" class="sz ${cur === '?' ? 'on' : ''}" data-sz="?">Not sure</button></div>`;
 const sortAth = (a, b) => (a.last || '').localeCompare(b.last || '') || (a.first || '').localeCompare(b.first || '');
 const fmtDate = (d) => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 
@@ -28,6 +35,19 @@ const siteName = (sites, id) => sites.find(s => s.id === id)?.name || '';
 
 // ---- Roster ----------------------------------------------------------
 let rFilter = { q: '', site: '', showInactive: false };
+// One sort setting shared by Team, Check-in and Sizes; remembered on this device.
+const SORTS = [['name', 'Name A–Z'], ['light', 'Lightest → heaviest'], ['heavy', 'Heaviest → lightest'], ['grade', 'Grade']];
+let sortMode = (() => { try { return localStorage.getItem('practice-sort') || 'name'; } catch { return 'name'; } })();
+const sortSelect = () => `<select class="input input-sm sortsel" data-sort>${SORTS.map(([k, l]) => `<option value="${k}" ${sortMode === k ? 'selected' : ''}>↕ ${l}</option>`).join('')}</select>`;
+const bindSort = (root, redraw) => { const el = root.querySelector('[data-sort]'); if (el) el.onchange = () => { sortMode = el.value; try { localStorage.setItem('practice-sort', sortMode); } catch {} redraw(); }; };
+// weightOf(a) → number or null. Girls with no weight go to the end.
+function sortGirls(list, weightOf) {
+  const L = [...list];
+  if (sortMode === 'light' || sortMode === 'heavy') { const dir = sortMode === 'light' ? 1 : -1;
+    return L.sort((a, b) => { const x = weightOf(a), y = weightOf(b); if (x == null && y == null) return sortAth(a, b); if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || sortAth(a, b); }); }
+  if (sortMode === 'grade') return L.sort((a, b) => (parseInt(a.grade) || 99) - (parseInt(b.grade) || 99) || sortAth(a, b));
+  return L.sort(sortAth);
+}
 export async function viewRoster(main, user) {
   main.innerHTML = '<div class="muted">Loading…</div>';
   const [{ athletes, sites }, weights] = await Promise.all([load(), loadWeights()]);
@@ -36,8 +56,8 @@ export async function viewRoster(main, user) {
   if (rFilter.site === '' && user.prefs?.site && sites.some(s => s.id === user.prefs.site)) rFilter.site = user.prefs.site;
   const draw = () => {
     const q = rFilter.q.toLowerCase();
-    const list = athletes.filter(a => (rFilter.showInactive || a.active !== false) && (!rFilter.site || rFilter.site === 'all' || a.site === rFilter.site)
-      && (!q || (full(a) + ' ' + (a.nick || '')).toLowerCase().includes(q)));
+    const list = sortGirls(athletes.filter(a => (rFilter.showInactive || a.active !== false) && (!rFilter.site || rFilter.site === 'all' || a.site === rFilter.site)
+      && (!q || (full(a) + ' ' + (a.nick || '')).toLowerCase().includes(q))), a => last[a.id]?.weight ?? null);
     $('#rl').innerHTML = list.length ? list.map(a => `<button class="arow ${a.active === false ? 'off' : ''}" data-a="${a.id}">
         <span class="grow"><span class="an">${esc(a.last)}, ${esc(a.first)}${a.nick ? ` <span class="muted">(${esc(a.nick)})</span>` : ''}</span>
         <span class="as">${[a.grade ? 'Gr ' + a.grade : '', a.weightClass ? a.weightClass + ' lb' : '', a.level, siteName(sites, a.site), a.active === false ? 'inactive' : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
@@ -64,11 +84,13 @@ export async function viewRoster(main, user) {
     </div>
     <div class="row wrap" style="gap:8px;margin-bottom:12px">
       ${sites.length ? `<select class="input input-sm" id="rs"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${rFilter.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+      ${sortSelect()}
       <label class="small muted row" style="gap:6px"><input type="checkbox" id="ri" ${rFilter.showInactive ? 'checked' : ''}> Show inactive</label>
     </div><div class="plist" id="rl"></div>`;
   $('#rq').oninput = (e) => { rFilter.q = e.target.value; draw(); };
   $('#rs') && ($('#rs').onchange = (e) => { rFilter.site = e.target.value; draw(); });
   $('#ri').onchange = (e) => { rFilter.showInactive = e.target.checked; draw(); };
+  bindSort(main, draw);
   if (coach) {
     $('#addA').onclick = () => modal({ title: 'Add wrestlers', body: `<div class="stack">
         <button class="dr" data-act="one"><span class="grow"><span class="dr-t" style="text-transform:none">One wrestler</span><span class="dr-s">Name, grade, weight class, sizes</span></span><span class="dr-plus">›</span></button>
@@ -285,7 +307,8 @@ export async function viewWeighIn(main, user) {
     w.querySelector('#vrows').onclick = (e) => { const k = e.target.closest('[data-rm]')?.dataset.rm; if (k != null) { rows.splice(+k, 1); paint(); } };
   }
   const draw = () => {
-    const L = list(), waiting = L.filter(a => !isIn(a.id)), inn = L.filter(a => isIn(a.id));
+    const wOf = (a) => { const r = recOf(a.id); return typeof r?.weight === 'number' ? r.weight : prevW(a.id)?.weight ?? null; };
+    const L = sortGirls(list(), wOf), waiting = L.filter(a => !isIn(a.id)), inn = L.filter(a => isIn(a.id));
     const pct = L.length ? Math.round(inn.length / L.length * 100) : 0;
     $('#wc').innerHTML = `<div class="ciprog"><i style="width:${pct}%"></i></div><b style="color:#86efac">${inn.length} here</b> <span class="muted">of ${L.length}</span>`;
     $('#wwait').innerHTML = waiting.filter(match).map(a => `<button class="kname" data-a="${a.id}" data-act="weigh"><b>${esc(a.first)}</b><span>${esc(a.last)}</span></button>`).join('')
@@ -294,7 +317,7 @@ export async function viewWeighIn(main, user) {
     $('#win').innerHTML = inn.filter(match).map(a => { const r = recOf(a.id), p = prevW(a.id); const d = p && typeof r.weight === 'number' ? Math.round((r.weight - p.weight) * 10) / 10 : null;
       const extra = [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ');
       return `<div class="wrow" data-a="${a.id}" data-act="weigh">
-        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${!a.sizes?.[SINGLET] || a.sizes[SINGLET] === '?' ? '<span class="szmiss">👕 singlet?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${flags(r)}</div></div>
+        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${needsSizes(a) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${flags(r)}</div></div>
         <span class="wlock">${typeof r.weight === 'number' ? r.weight : '—'}</span></div>`; }).join('');
   };
   main.innerHTML = `<div class="page-head" style="margin-bottom:10px"><div style="flex:1"><h1>Check-in</h1>
@@ -307,11 +330,12 @@ export async function viewWeighIn(main, user) {
       <button class="btn primary" data-act="newgirl">＋ New girl</button>
     </div>
     ${sites.length ? `<select class="input input-sm" id="wst" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-    <div class="small muted" style="margin-bottom:8px">Tap her name and enter her weight. Anyone not checked in is absent.</div>
+    <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">Tap her name and enter her weight. Anyone not checked in is absent.</div>${sortSelect()}</div>
     <div class="kgrid" id="wwait"></div>
     <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to fix weight or add a goal</span></div><div class="plist" id="win"></div>
     <div class="row wrap" style="gap:8px;margin-top:22px"><a class="btn ghost sm" href="#/checkins">◷ Check-in history</a><button class="btn ghost sm" id="wcsv">⬇ Export this day</button><a class="btn go sm" href="#/" style="margin-left:auto">Done → Today</a></div>`;
   $('#wq').oninput = (e) => { q = e.target.value; draw(); };
+  bindSort(main, draw);
   $('#wdt').onchange = (e) => { wDate = e.target.value || today(); viewWeighIn(main, user); };
   $('#wst') && ($('#wst').onchange = async (e) => { wSite = e.target.value; tg = await teamGoals(wSite); draw(); });
   $('#wcsv').onclick = () => {
@@ -327,7 +351,7 @@ export async function viewWeighIn(main, user) {
         <div class="tiny">Weight</div>
         <input class="input kw" id="ww" inputmode="decimal" enterkeyhint="done" value="${typeof r?.weight === 'number' ? r.weight : ''}" placeholder="—" autocomplete="off">
         <div class="small muted">${p ? `Last: ${p.weight} on ${fmtDate(p.date)}` : 'First weigh-in'}</div>
-        <div class="szbox ${a.sizes?.[SINGLET] ? 'set' : ''}"><div class="tiny">Singlet size <span class="muted" style="text-transform:none;letter-spacing:0">· one size up from her swimsuit</span></div>${singletChips(a.sizes?.[SINGLET] || '')}</div>
+        ${sizeRows(a)}
         <button class="btn go xl" data-act="wsave" style="width:100%">✓ Check in</button>
         <button class="btn ghost" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
         ${isIn(a.id) ? '<button class="btn ghost sm" data-act="wabs" style="color:#fca5a5">Undo check-in (she\'s not here)</button>' : ''}</div>`,
@@ -335,13 +359,11 @@ export async function viewWeighIn(main, user) {
         if (act === 'wabs') { try { await saveRec(a.id, { weight: undefined, here: undefined }); close(); draw(); } catch (e) { toast(e.code || e.message, 'error'); } return; }
         const n = Math.round(parseFloat(w.querySelector('#ww').value) * 10) / 10;
         if (!(n > 0 && n < 500)) { w.querySelector('#ww').focus(); return toast('Type her weight to check her in', 'error'); }
-        const sz = w.querySelector('.szpick .sz.on')?.dataset.sz || '';
-        if (!sz && !a.sizes?.[SINGLET]) return toast('Pick her singlet size (or Not sure)', 'error');
-        try { await saveRec(a.id, { weight: n, absent: undefined }); if (sz && sz !== a.sizes?.[SINGLET]) await saveSize(a, SINGLET, sz); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
+        try { await saveRec(a.id, { weight: n, absent: undefined }); await saveSizes(a, readSizeRows(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
         close(); q = ''; $('#wq').value = ''; draw(); toast(`${a.first} checked in at ${n}`, 'success');
         if (act === 'wmore') openGoal(a);
       } });
-    m.el.querySelector('.szpick').onclick = (e) => { const b = e.target.closest('[data-sz]'); if (!b) return; m.el.querySelectorAll('.szpick .sz').forEach(x => x.classList.toggle('on', x === b)); };
+    bindSizeRows(m.el);
     const inp = m.el.querySelector('#ww'); setTimeout(() => { inp.focus(); inp.select(); }, 60);
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-act=wsave]').click(); } };
   };
@@ -357,7 +379,7 @@ export async function viewWeighIn(main, user) {
           <label class="field"><span class="tiny">Last name</span><input class="input" id="nl" autocapitalize="words" autocomplete="off"></label></div>
         <label class="field"><span class="tiny">Grade</span><select class="input" id="ng"><option value=""></option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
         <label class="field" style="text-align:center"><span class="tiny">Weight today</span><input class="input kw" id="nw" inputmode="decimal" placeholder="—"></label>
-        <div class="szbox"><div class="tiny">Singlet size <span class="muted" style="text-transform:none;letter-spacing:0">· one size up from her swimsuit</span></div>${singletChips('')}</div>
+        ${sizeRows({})}
         <div class="small muted">Ask her to spell her name. She's added to the roster and checked in.</div></div>`,
       footer: `<button class="btn" data-act="close">Cancel</button><button class="btn go lg" data-act="nsave">✓ Add &amp; check in</button>`,
       onAction: async (act, el, w, close) => {
@@ -367,18 +389,17 @@ export async function viewWeighIn(main, user) {
         const n = Math.round(parseFloat(w.querySelector('#nw').value) * 10) / 10;
         if (!first || !last) return toast('First and last name, please', 'error');
         if (!(n > 0 && n < 500)) return toast('Type her weight', 'error');
-        if (!w.querySelector('.szpick .sz.on')) return toast('Pick her singlet size (or Not sure)', 'error');
         let a = athletes.find(x => x.first.toLowerCase() === first.toLowerCase() && x.last.toLowerCase() === last.toLowerCase());
         el.disabled = true;
         try {
-          const sz = w.querySelector('.szpick .sz.on')?.dataset.sz || '';
-          if (!a) { const site = wSite !== 'all' ? wSite : (user.prefs?.site || ''); const sizes = sz ? { [SINGLET]: sz } : {}; const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site, active: true, sizes }); a = { id, first, last, grade, site, active: true, sizes }; athletes.push(a); athletes.sort(sortAth); }
-          else if (sz) await saveSize(a, SINGLET, sz);
+          const sizes = Object.fromEntries(Object.entries(readSizeRows(w)).filter(([, v]) => v));
+          if (!a) { const site = wSite !== 'all' ? wSite : (user.prefs?.site || ''); const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site, active: true, sizes }); a = { id, first, last, grade, site, active: true, sizes }; athletes.push(a); athletes.sort(sortAth); }
+          else await saveSizes(a, sizes);
           await saveRec(a.id, { weight: n, absent: undefined });
           close(); draw(); toast(`${first} ${last} added and checked in at ${n}`, 'success');
         } catch (e) { el.disabled = false; toast('Not saved: ' + (e.code || e.message), 'error'); }
       } });
-    m.el.querySelector('.szpick').onclick = (e) => { const b = e.target.closest('[data-sz]'); if (!b) return; m.el.querySelectorAll('.szpick .sz').forEach(x => x.classList.toggle('on', x === b)); };
+    bindSizeRows(m.el);
     setTimeout(() => m.el.querySelector('#nf').focus(), 60);
   };
   main.onclick = async (e) => {
@@ -775,55 +796,38 @@ export async function viewLineup(main, user) {
 
 
 // ---- Gear sizes ----------------------------------------------------------
-const SIZE_LIST = ['YS', 'YM', 'YL', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
-const DEFAULT_GEAR = { items: ['Singlet', 'T-shirt', 'Hoodie', 'Shorts'],
-  message: 'Gear sizes: please order ONE SIZE UP from what you wear right now. Team gear runs small, it shrinks a little in the wash, and you need room to move and grow during the season. If you are between sizes, go bigger.' };
-async function gearSettings() {
-  let g; try { const s = (await store.list('settings')).find(x => x.id === 'gear'); g = { ...DEFAULT_GEAR, ...(s || {}) }; } catch (e) { g = { ...DEFAULT_GEAR }; }
-  if (!g.items.includes(SINGLET)) g.items = [SINGLET, ...g.items];
-  return g;
-}
-
 export async function viewSizes(main, user) {
   if (!can(user, 'edit')) { location.hash = '#/roster'; return; }
   main.innerHTML = '<div class="muted">Loading…</div>';
-  const [{ athletes, sites }, gear] = await Promise.all([load(), gearSettings()]);
+  const [{ athletes, sites }, weights] = await Promise.all([load(), loadWeights()]);
+  const last = {}; weights.forEach(w => { if (typeof w.weight === 'number' && (!last[w.athleteId] || w.date > last[w.athleteId].date)) last[w.athleteId] = w; });
   let site = sites.some(x => x.id === user.prefs?.site) ? user.prefs.site : 'all';
-  const list = () => athletes.filter(a => a.active !== false && (site === 'all' || !sites.length || a.site === site));
-  const saveGear = () => store.put('settings', 'gear', { items: gear.items, message: gear.message }).catch(e => toast(e.code || e.message, 'error'));
-  const totals = () => gear.items.map(it => { const c = {}; list().forEach(a => { const v = a.sizes?.[it]; if (v) c[v] = (c[v] || 0) + 1; });
-    const missing = list().filter(a => !a.sizes?.[it]).length;
-    return `<div class="szt"><b>${esc(it)}</b> ${SIZE_LIST.filter(z => c[z]).map(z => `<span class="badge">${z} × ${c[z]}</span>`).join(' ') || '<span class="muted small">none yet</span>'}${missing ? ` <span class="small" style="color:#fde68a">${missing} missing</span>` : ''}</div>`; }).join('');
+  const list = () => sortGirls(athletes.filter(a => a.active !== false && (site === 'all' || !sites.length || a.site === site)), a => last[a.id]?.weight ?? null);
+  const totals = () => SIZE_KINDS.map(k => { const c = {}; let miss = 0; list().forEach(a => { const v = getSize(a, k.key); if (v) c[v] = (c[v] || 0) + 1; else miss++; });
+    return `<div class="szt"><b>${k.label}</b><span>${SIZES.filter(z => c[z]).map(z => `<span class="badge">${z} × ${c[z]}</span>`).join(' ') || '<span class="muted small">none yet</span>'}${miss ? ` <span class="small" style="color:#fde68a">${miss} missing</span>` : ''}</span></div>`; }).join('');
+  const sel = (a, k) => `<select class="szsel ${getSize(a, k) ? '' : 'need'}" data-a="${a.id}" data-k="${k}"><option value="">—</option>${SIZES.map(z => `<option ${getSize(a, k) === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`;
   const draw = () => {
-    $('#szl').innerHTML = list().map(a => `<div class="card szrow" data-a="${a.id}"><div class="an" style="margin-bottom:6px">${esc(a.first)} ${esc(a.last)}</div>
-      ${gear.items.map(it => `<div class="szline"><span class="small muted" style="width:70px">${esc(it)}</span><div class="row wrap" style="gap:4px">${SIZE_LIST.map(z => `<button class="sz ${a.sizes?.[it] === z ? 'on' : ''}" data-it="${esc(it)}" data-z="${z}">${z}</button>`).join('')}</div></div>`).join('')}</div>`).join('')
-      || '<div class="empty">No active wrestlers. Add them on the <a href="#/roster">Roster</a>.</div>';
     $('#szt').innerHTML = totals();
+    $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh"><span>Name</span><span>Singlet</span><span>Shirt/hoodie</span></div>${list().map(a => `<div class="szrow2"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${sel(a, 'Singlet')}${sel(a, 'Gear')}</div>`).join('')}</div>`
+      : '<div class="empty">No active wrestlers yet.</div>';
   };
-  main.innerHTML = `<div class="page-head"><div><h1>Gear sizes</h1><div class="muted small">Tap each girl's size. Totals at the bottom are ready for the order.</div></div><a class="btn ghost sm" href="#/roster">← Roster</a></div>
-    <div class="card stack" style="margin-bottom:12px"><div class="row between"><b>Message to the team</b><button class="btn gold sm" id="szcp">Copy message</button></div>
-      <textarea class="input" id="szm" rows="3">${esc(gear.message)}</textarea>
-      <div class="row wrap" style="gap:6px"><span class="tiny">Items</span>${gear.items.map((it, i) => `<span class="chip on">${esc(it)} <button class="btn ghost sm" data-rmit="${i}" style="padding:0 4px;color:#111">✕</button></span>`).join('')}
-        <form id="szadd" class="row" style="gap:6px"><input class="input" id="szi" placeholder="Add item (e.g. Singlet)" style="width:180px"><button class="btn sm">Add</button></form></div></div>
-    ${sites.length ? `<select class="input" id="szs" style="width:auto;margin-bottom:10px"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
-    <div class="stack" id="szl"></div>
-    <div class="card" style="margin-top:12px"><div class="row between"><b>Order totals</b><button class="btn sm" id="szcsv">⬇ Export</button></div><div id="szt" class="stack" style="margin-top:8px"></div></div>`;
-  $('#szm').onchange = (e) => { gear.message = e.target.value; saveGear(); };
-  $('#szcp').onclick = async () => { try { await navigator.clipboard.writeText($('#szm').value); toast('Copied. Paste it into your team text or email.', 'success'); } catch (e) { prompt('Copy:', $('#szm').value); } };
-  $('#szadd').onsubmit = (e) => { e.preventDefault(); const v = $('#szi').value.trim(); if (!v || gear.items.includes(v)) return; gear.items.push(v); saveGear(); viewSizes(main, user); };
-  $$('[data-rmit]').forEach(b => b.onclick = () => { gear.items.splice(+b.dataset.rmit, 1); saveGear(); viewSizes(main, user); });
+  main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under her weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
+    ${sites.length ? `<select class="input input-sm" id="szs" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    <div class="card stack" id="szt" style="margin-bottom:12px"></div>
+    <div style="margin-bottom:8px">${sortSelect()}</div>
+    <div id="szl"></div>`;
+  bindSort(main, draw);
   $('#szs') && ($('#szs').onchange = (e) => { site = e.target.value; draw(); });
   $('#szcsv').onclick = () => {
-    const rows = [['last', 'first', ...gear.items]].concat(list().map(a => [a.last, a.first, ...gear.items.map(it => a.sizes?.[it] || '')]));
-    download(`gear-sizes-${today()}.csv`, rows.map(r => r.map(v => `"${String(v ?? '')}"`).join(',')).join('\n'), 'text/csv');
+    const rows = [['last', 'first', 'grade', 'weight', 'singlet', 'shirt/hoodie']].concat(list().map(a => [a.last, a.first, a.grade || '', last[a.id]?.weight ?? '', getSize(a, 'Singlet'), getSize(a, 'Gear')]));
+    download(`sizes-${today()}.csv`, rows.map(r => r.map(v => `"${String(v ?? '')}"`).join(',')).join('\n'), 'text/csv');
   };
-  $('#szl').onclick = async (e) => {
-    const b = e.target.closest('.sz'); if (!b) return;
-    const a = athletes.find(x => x.id === b.closest('[data-a]').dataset.a);
-    a.sizes = { ...(a.sizes || {}), [b.dataset.it]: a.sizes?.[b.dataset.it] === b.dataset.z ? '' : b.dataset.z };
-    b.parentElement.querySelectorAll('.sz').forEach(x => x.classList.toggle('on', x === b && a.sizes[b.dataset.it] === b.dataset.z));
+  $('#szl').onchange = async (e) => {
+    const t = e.target.closest('.szsel'); if (!t) return;
+    const a = athletes.find(x => x.id === t.dataset.a);
+    a.sizes = { ...(a.sizes || {}), [t.dataset.k]: t.value }; t.classList.toggle('need', !t.value);
     $('#szt').innerHTML = totals();
-    const { id, ...data } = a; try { await store.put('athletes', a.id, data); } catch (err) { toast('Not saved: ' + (err.code || err.message), 'error'); }
+    const { id, updatedAt, by, ...data } = a; try { await store.put('athletes', a.id, data); } catch (err) { toast('Not saved: ' + (err.code || err.message), 'error'); }
   };
   draw();
 }
