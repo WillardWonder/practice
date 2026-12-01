@@ -265,7 +265,18 @@ const fb = {
     return m.onSnapshot(q, s => cb(this._list(s).filter(r => now() - (r.heartbeat || 0) < 3 * 3600e3)), () => cb([]));
   },
   async list(col, ...where) { const m = this.m; let q = m.collection(this.db, col); if (where.length) q = m.query(q, ...where.map(([f, op, v]) => m.where(f, op, v))); return this._list(await m.getDocs(q)); },
-  async put(col, id, data) { const m = this.m; id ||= newId(); await m.setDoc(m.doc(this.db, col, id), { ...data, updatedAt: now(), by: this.user.uid }); return id; },
+  // On bad gym Wi-Fi Firebase keeps the write on this device and sends it later, but the promise waits for the
+  // server. Don't freeze the screen: after 5 s carry on, and report later if the server turns it down.
+  async put(col, id, data) {
+    const m = this.m; id ||= newId();
+    const w = m.setDoc(m.doc(this.db, col, id), { ...data, updatedAt: now(), by: this.user.uid });
+    const r = await Promise.race([w.then(() => 'ok'), new Promise(res => setTimeout(() => res('slow'), 5000))]);
+    if (r === 'slow') {
+      window.dispatchEvent(new CustomEvent('save-queued'));
+      w.catch(e => window.dispatchEvent(new CustomEvent('save-failed', { detail: { col, message: e.code || e.message } })));
+    }
+    return id;
+  },
   async del(col, id) { await this.m.deleteDoc(this.m.doc(this.db, col, id)); },
   async listAliases() { return this._list(await this.m.getDocs(this.m.collection(this.db, 'aliases'))); },
   async saveAlias(phrase, drillId) { const k = phrase.toLowerCase().trim().replace(/[\/#?]/g, ' ').slice(0, 100); if (!k) return;

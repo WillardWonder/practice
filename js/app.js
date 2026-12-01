@@ -706,6 +706,9 @@ async function viewCheck() {
   };
 }
 
+let queuedT = 0;
+window.addEventListener('save-queued', () => { if (Date.now() - queuedT > 20000) { queuedT = Date.now(); toast('Weak signal: saved on this phone. It will finish when the phone reconnects.', 'info'); } });
+window.addEventListener('save-failed', (e) => toast(`A save didn't go through (${e.detail.col}: ${e.detail.message}). Please redo it.`, 'error'));
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('Installed. Open it from your home screen.', 'success'); });
