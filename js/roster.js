@@ -499,11 +499,14 @@ function buildCaption(L, athletes, sites) {
   const missing = L.notPictured ? pool.filter(a => !placed.has(a.id)).map(full) : [];
   return (L.team ? `${L.team}. ` : '') + parts.join('. ') + (parts.length ? '.' : '') + (missing.length ? ` Not pictured: ${missing.join(', ')}.` : '') + (L.photographer ? ` (Photo by ${L.photographer})` : '');
 }
+// Firebase can't hold lists inside lists (rows of names), so the lineup is stored as one JSON string.
+const lineupDoc = (L) => { const { savedAt, ...state } = L; return { json: JSON.stringify(state), site: L.site || 'all' }; };
+const lineupState = (d) => { if (!d) return null; if (d.json) { try { return JSON.parse(d.json); } catch { return null; } } return d.state || null; };
 // The newest saved lineup: the shared database first, this phone's copy as a fallback.
 async function loadLineup(site) {
   let L = null; try { L = JSON.parse(localStorage.getItem('practice-lineup') || 'null'); } catch (e) {}
-  try { const all = await store.list('lineups'); const saved = all.find(x => x.id === lineupId(site)) || all.find(x => x.state) ;
-    if (saved?.state && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...saved.state, savedAt: saved.updatedAt }; } catch (e) {}
+  try { const all = await store.list('lineups'); const saved = all.find(x => x.id === lineupId(site)) || all.find(x => x.json || x.state);
+    const st = lineupState(saved); if (st && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...st, savedAt: saved.updatedAt }; } catch (e) {}
   return L;
 }
 // Tries four ways to read a photo so any phone's picture works (big Android photos,
@@ -640,7 +643,7 @@ export async function viewLineup(main, user) {
   const { athletes, sites } = await load();
   if (!L) { try { L = JSON.parse(localStorage.getItem('practice-lineup') || 'null'); } catch (e) { L = null; } }
   const siteGuess = L?.site || (sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all');
-  try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(siteGuess)); if (saved?.state && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...saved.state, savedAt: saved.updatedAt }; } catch (e) {}
+  try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(siteGuess)); const st = lineupState(saved); if (st && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...st, savedAt: saved.updatedAt }; } catch (e) {}
   L ||= { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all', notPictured: true, extras: [] };
   const pool = () => athletes.filter(a => a.active !== false && (L.site === 'all' || !sites.length || a.site === L.site));
   const placed = () => new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
@@ -648,7 +651,7 @@ export async function viewLineup(main, user) {
   L.tags ||= [];
   let shareT = null;
   const saveShared = () => { clearTimeout(shareT); shareT = setTimeout(async () => { L.savedAt = Date.now(); const { savedAt, ...state } = L;
-    try { await store.put('lineups', lineupId(L.site), { state, site: L.site }); const st = $('#lsave'); if (st) st.textContent = '✓ Saved for every coach'; } catch (e) { const st = $('#lsave'); if (st) st.textContent = '⚠ Not saved to the team: ' + (e.code || e.message); } }, 600); };
+    try { await store.put('lineups', lineupId(L.site), lineupDoc(L)); const st = $('#lsave'); if (st) st.textContent = '✓ Saved for every coach'; } catch (e) { const st = $('#lsave'); if (st) st.textContent = '⚠ Not saved to the team: ' + (e.code || e.message); } }, 600); };
   const draw = () => {
     if (L.tags.length) L.rows = rowsFromTags(L.tags, L.rowsCount);
     const pl = placed(), names = ROW_NAMES(L.rowsCount);
@@ -675,7 +678,7 @@ export async function viewLineup(main, user) {
       <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? 'Merrill High School Girls Wrestling')}"></label>
       <label class="field"><span class="tiny">Photo by (the paper credits this)</span><input class="input" id="lph" value="${esc(L.photographer || '')}" placeholder="Photographer's name"></label></div>
     <div class="card" style="margin-bottom:12px"><div class="row wrap between" style="gap:8px"><b>📷 Tag the team photo</b>
-        <span class="row" style="gap:6px"><label class="btn primary sm"><span id="lupl">Upload photo</span><input type="file" id="lphoto" accept="image/*" hidden></label><button class="btn sm hidden" id="lkey">🔢 Name key</button><button class="btn sm ghost hidden" id="lphdel">Remove photo</button></span></div>
+        <span class="row wrap" style="gap:6px;min-width:0;flex:1 1 100%"><label class="btn primary sm"><span id="lupl">Upload photo</span><input type="file" id="lphoto" accept="image/*" hidden></label><button class="btn sm hidden" id="lkey">🔢 Name key</button><button class="btn sm ghost hidden" id="lclear">🧹 Clear all names</button><button class="btn sm ghost hidden" id="lphdel">Remove photo</button></span></div>
       <div class="small muted" style="margin-top:6px">Upload the photo, then tap it to open <b>full screen</b>. Pinch or double-tap to zoom, tap each face, and pick or type her name. Rows and left-to-right order build themselves. Saved for every coach. <span id="lsave"></span> <a href="#/phototest" style="color:var(--gold)">Upload not working? Run the photo test</a></div>
       <div class="phprev hidden" id="phwrap"><div class="ph" id="ph"><img id="phimg" alt="Team photo"><div id="phtags"></div></div><div class="phopen">⤢ Tap to tag full screen</div></div></div>
     <div class="small muted" style="margin-bottom:8px" id="lhow">No photo? Tap a row, then tap names in order from <b>left to right</b> as you look at the photo. Drag a name to fix the order; ✕ removes it.</div>
@@ -712,9 +715,15 @@ export async function viewLineup(main, user) {
   const showPhoto = (p) => {
     photo = p; if (!p) return;
     $('#phimg').src = p.data;
-    ['phwrap', 'lphdel', 'lkey'].forEach(id => $('#' + id).classList.remove('hidden')); $('#lupl').textContent = 'Replace photo';
+    ['phwrap', 'lphdel', 'lkey', 'lclear'].forEach(id => $('#' + id).classList.remove('hidden')); $('#lupl').textContent = 'Replace photo';
   };
   photoLoad(lineupId(L.site)).then(showPhoto);
+  $('#lclear').onclick = async () => {
+    const n = L.tags.length || L.rows.flat().length;
+    if (!(await confirmBox('Clear all names?', `Removes all ${n} name${n === 1 ? '' : 's'} from the photo and the rows, for every coach. The photo stays. Girls can tag themselves again at check-in.`, 'Clear names', true))) return;
+    L.tags = []; L.rows = Array.from({ length: L.rowsCount }, () => []); L.cur = 0; L.extras = [];
+    draw(); toast('Names cleared', 'success');
+  };
   // Name key: numbered dots on the photo + the names row by row (front to back, left to right). Printable.
   $('#lkey').onclick = () => {
     if (!photo) return;
@@ -822,7 +831,7 @@ export async function viewLineup(main, user) {
   };
   const resize = (n) => { while (L.rows.length < n) L.rows.push([]); if (L.rows.length > n) { const extra = L.rows.splice(n).flat(); L.rows[n - 1].push(...extra); } L.rowsCount = n; L.cur = Math.min(L.cur, n - 1); };
   $('#lrc').onchange = (e) => { resize(+e.target.value); draw(); };
-  $('#lst') && ($('#lst').onchange = async (e) => { L.site = e.target.value; try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(L.site)); if (saved?.state) L = { ...saved.state, site: e.target.value }; } catch (err) {} viewLineup(main, user); });
+  $('#lst') && ($('#lst').onchange = async (e) => { L.site = e.target.value; try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(L.site)); const st = lineupState(saved); if (st) L = { ...st, site: e.target.value }; } catch (err) {} viewLineup(main, user); });
   $('#lnp').onchange = (e) => { L.notPictured = e.target.checked; draw(); };
   $('#lclr').onclick = async () => { if (await confirmBox('Start over?', 'Clears every row.', 'Clear')) { L.rows = Array.from({ length: L.rowsCount }, () => []); L.tags = []; L.cur = 0; draw(); } };
   $('#lq').oninput = draw;
@@ -1249,7 +1258,7 @@ export async function tagMePhoto(a, site, { kiosk = false } = {}) {
           L.site ||= site || 'all'; L.rowsCount ||= 3;
           L.tags = (L.tags || []).filter(t => t.id !== a.id); L.tags.push({ ...pick, id: a.id, name: full(a) });
           L.rows = rowsFromTags(L.tags, L.rowsCount);
-          const { savedAt, ...state } = L; await store.put('lineups', lineupId(L.site), { state, site: L.site });
+          await store.put('lineups', lineupId(L.site), lineupDoc(L));
           try { localStorage.setItem('practice-lineup', JSON.stringify({ ...L, savedAt: Date.now() })); } catch {}
           done('tagged');
         } catch (err) { e.target.closest('button').disabled = false; toast('Not saved: ' + (err.code || err.message), 'error'); }

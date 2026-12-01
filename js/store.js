@@ -3,6 +3,12 @@
 import { firebaseConfig, OWNER_EMAIL, TEST_ACCOUNTS, FIREBASE_SDK, ALLOWED_DOMAINS, STAFF_EMAILS } from './config.js';
 import { PRESET_DRILLS, newId } from './seed.js';
 
+// Demo mode refuses what real Firebase refuses (lists inside lists), so these bugs show up in testing.
+function firestoreShapeCheck(v, inArray = false, path = '') {
+  if (Array.isArray(v)) { if (inArray) { const e = new Error(`Nested arrays are not supported (${path})`); e.code = 'invalid-argument'; throw e; } v.forEach((x, i) => firestoreShapeCheck(x, true, `${path}[${i}]`)); }
+  else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => firestoreShapeCheck(x, false, path ? `${path}.${k}` : k));
+}
+
 export const ROLES = ['owner', 'admin', 'coach', 'viewer', 'athlete', 'pending'];
 export const ROLE_LABEL = { unverified: 'Unverified', denied: 'Not allowed', owner: 'Owner', admin: 'Admin Coach', coach: 'Coach', viewer: 'Viewer', athlete: 'Athlete', pending: 'Pending' };
 export const can = (user, what) => {
@@ -57,7 +63,7 @@ const local = {
   async getPractice(id) { return localDb().practices[id] || null; },
   async getPublicPractice(id) { return this.getPractice(id); },
   async savePractice(p) {
-    const db = localDb(); p.id ||= newId(); p.updatedAt = now(); p.createdAt ||= now();
+    firestoreShapeCheck(p); const db = localDb(); p.id ||= newId(); p.updatedAt = now(); p.createdAt ||= now();
     p.ownerUid ||= this.user.uid; p.ownerName ||= this.user.name;
     db.practices[p.id] = JSON.parse(JSON.stringify(p)); saveLocal(db); return p;
   },
@@ -66,11 +72,11 @@ const local = {
   async saveDrill(d) { const db = localDb(); d.id ||= newId(); d.createdBy ||= this.user.uid; d.updatedAt = now(); db.drills[d.id] = d; saveLocal(db); return d; },
   async deleteDrill(id) { const db = localDb(); delete db.drills[id]; saveLocal(db); },
   async seedDrills() { const db = localDb(); PRESET_DRILLS.forEach(d => { if (!db.drills[d.id] || (d.force && (db.drills[d.id].force || 0) < d.force)) db.drills[d.id] = { ...d }; }); saveLocal(db); return PRESET_DRILLS.length; },
-  async createRun(r) { const db = localDb(); r.id = newId(); db.runs[r.id] = r; saveLocal(db); window.dispatchEvent(new CustomEvent('local-run', { detail: r.id })); return r.id; },
-  async updateRun(id, patch) { const db = localDb(); if (db.runs[id]) { Object.assign(db.runs[id], patch); saveLocal(db); window.dispatchEvent(new CustomEvent('local-run', { detail: id })); } },
+  async createRun(r) { firestoreShapeCheck(r); const db = localDb(); r.id = newId(); db.runs[r.id] = r; saveLocal(db); window.dispatchEvent(new CustomEvent('local-run', { detail: r.id })); return r.id; },
+  async updateRun(id, patch) { firestoreShapeCheck(patch); const db = localDb(); if (db.runs[id]) { Object.assign(db.runs[id], patch); saveLocal(db); window.dispatchEvent(new CustomEvent('local-run', { detail: id })); } },
   async runCommand(id, fn) {
     const db = localDb(); const r = db.runs[id]; if (!r || r.status !== 'live') return null;
-    const patch = fn(r); Object.assign(r, patch, { version: (r.version || 0) + 1, heartbeat: now() }); saveLocal(db);
+    const patch = fn(r); if (patch) firestoreShapeCheck(patch); Object.assign(r, patch, { version: (r.version || 0) + 1, heartbeat: now() }); saveLocal(db);
     window.dispatchEvent(new CustomEvent('local-run', { detail: id })); return r;
   },
   async measureOffset() { return 0; },
@@ -89,12 +95,12 @@ const local = {
     return () => { window.removeEventListener('storage', h); window.removeEventListener('local-run', h); };
   },
   async list(col, ...where) { return Object.values((localDb()[col]) || {}).filter(d => where.every(([f, op, v]) => op === '==' ? d[f] === v : op === '>=' ? d[f] >= v : op === '<=' ? d[f] <= v : true)); },
-  async put(col, id, data) { const db = localDb(); db[col] ||= {}; id ||= newId(); db[col][id] = { ...data, id, updatedAt: now() }; saveLocal(db); return id; },
+  async put(col, id, data) { firestoreShapeCheck(data); const db = localDb(); db[col] ||= {}; id ||= newId(); db[col][id] = JSON.parse(JSON.stringify({ ...data, id, updatedAt: now() })); saveLocal(db); return id; },
   async del(col, id) { const db = localDb(); delete (db[col] || {})[id]; saveLocal(db); },
   async listAliases() { return Object.values(localDb().aliases || {}); },
   async saveAlias(phrase, drillId) { const db = localDb(); db.aliases ||= {}; const k = phrase.toLowerCase().trim(); db.aliases[k] = { phrase: k, drillId, at: now() }; saveLocal(db); },
   async listExamples() { return Object.values(localDb().examples || {}).sort((a, b) => b.at - a.at).slice(0, 60); },
-  async saveExample(ex) { const db = localDb(); db.examples ||= {}; const id = ex.practiceId || newId(); db.examples[id] = { ...ex, at: now() }; saveLocal(db); },
+  async saveExample(ex) { firestoreShapeCheck(ex); const db = localDb(); db.examples ||= {}; const id = ex.practiceId || newId(); db.examples[id] = { ...ex, at: now() }; saveLocal(db); },
   async listSites() { return Object.values(localDb().sites || {}).sort((a, b) => a.name.localeCompare(b.name)); },
   async saveSite(name) { const db = localDb(); db.sites ||= {}; const id = newId(); db.sites[id] = { id, name }; saveLocal(db); return id; },
   async deleteSite(id) { const db = localDb(); delete (db.sites || {})[id]; saveLocal(db); },
@@ -120,7 +126,7 @@ const fb = {
     this.app = m.initializeApp(firebaseConfig);
     this.auth = m.getAuth(this.app);
     try {
-      this.db = m.initializeFirestore(this.app, { localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() }) });
+      this.db = m.initializeFirestore(this.app, { ignoreUndefinedProperties: true, localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() }) });
     } catch (e) { this.db = m.getFirestore(this.app); }
     m.onAuthStateChanged(this.auth, async (u) => {
       if (!u) { this.user = null; onUser(null); return; }
