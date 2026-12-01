@@ -17,8 +17,8 @@
 // and says so.
 import { esc, modal, toast } from './ui.js';
 import { store, isFirebase } from './store.js';
-import { CATEGORIES, makeRest, newId, drillToBlock } from './seed.js';
-import { practiceDuration, blockDuration, fmtDur } from './engine.js';
+import { CATEGORIES, newId, drillToBlock, makeRest } from './seed.js';
+import { practiceDuration, blockDuration } from './engine.js';
 import { readOnlyPractice } from './print.js';
 import { FIREBASE_SDK, AI_MODELS } from './config.js';
 import { matchDrills, similar, diagnose } from './understand.js';

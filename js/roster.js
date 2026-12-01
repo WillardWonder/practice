@@ -132,7 +132,7 @@ function readAthlete(w, base = {}) {
 
 function editAthlete(a, sites, weights, done) {
   const hist = a ? weights.filter(w => w.athleteId === a.id && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date)) : [];
-  const goals = a ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
+  const goals = a && teamCfg(a.site || store.user?.prefs?.site).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
   const absent = 0;
   modal({ title: a ? full(a) : 'Add wrestler', body: athleteForm(a, sites, store.user) + (a ? `
       ${goals.length ? `<div class="tiny" style="margin:16px 0 6px">Practice goals · ${goals.filter(g => g.met === true).length} of ${goals.filter(g => g.met !== undefined).length} hit</div>
@@ -326,7 +326,7 @@ export async function viewWeighIn(main, user) {
     $('#win').innerHTML = inn.filter(match).map(a => { const r = recOf(a.id), p = prevW(a.id); const d = p && typeof r.weight === 'number' ? Math.round((r.weight - p.weight) * 10) / 10 : null;
       const extra = cfg.goals ? [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ') : '';
       return `<div class="wrow" data-a="${a.id}" data-act="weigh">
-        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${flags(r)}</div></div>
+        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${cfg.goals && flags(r) ? ' ' + flags(r) : ''}</div></div>
         <span class="wlock">${typeof r.weight === 'number' ? r.weight : '✓'}</span></div>`; }).join('');
   };
   main.innerHTML = `<div class="page-head" style="margin-bottom:10px"><div style="flex:1"><h1>Check-in</h1>
@@ -1036,14 +1036,15 @@ export async function viewCheckins(main, user, date) {
   main.innerHTML = '<div class="muted">Loading…</div>';
   const [{ athletes, sites }, recs, runs] = await Promise.all([load(), loadWeights(), store.listRuns().catch(() => [])]);
   const byId = Object.fromEntries(athletes.map(a => [a.id, a]));
+  await loadTeamConfigs(); const G = teamCfg(user.prefs?.site).goals;
   const dayRuns = (d) => runs.filter(r => !r.test && r.date === d || (!r.date && new Date(r.startedAt).toISOString().slice(0, 10) === d));
   if (!date) {
     const days = [...new Set(recs.map(r => r.date).concat(runs.filter(r => !r.test && r.date).map(r => r.date)))].sort().reverse();
-    main.innerHTML = `<div class="page-head"><div><h1>Check-in history</h1><div class="muted small">Every practice day: attendance, weights, goals</div></div><a class="btn go sm" href="#/weighin">✓ Today's check-in</a></div>
+    main.innerHTML = `<div class="page-head"><div><h1>Check-in history</h1><div class="muted small">Every practice day: attendance, weights${G ? ', goals' : ''}</div></div><a class="btn go sm" href="#/weighin">✓ Today's check-in</a></div>
       ${days.length ? `<div class="plist">${days.map(d => { const R = recs.filter(r => r.date === d); const hereIds = new Set(R.filter(isHere).map(r => r.athleteId)); const here = hereIds.size, out = athletes.filter(a => a.active !== false && !hereIds.has(a.id)).length;
         const w = R.filter(r => typeof r.weight === 'number' && !r.absent).length, g = R.filter(r => r.goal?.what).length, runsD = dayRuns(d);
         return `<a class="prow" href="#/checkins/${d}" style="text-decoration:none;color:inherit"><div class="grow"><div class="pr-t">${fmtDate(d)}</div>
-          <div class="pr-s">${here} here · ${out} absent · ${w} weighed · ${g} goals${runsD.length ? ' · ' + runsD.map(r => esc(r.practiceTitle)).join(', ') : ''}</div></div><span class="muted">›</span></a>`; }).join('')}</div>`
+          <div class="pr-s">${here} here · ${out} absent${w ? ` · ${w} weighed` : ''}${G ? ` · ${g} goals` : ''}${runsD.length ? ' · ' + runsD.map(r => esc(r.practiceTitle)).join(', ') : ''}</div></div><span class="muted">›</span></a>`; }).join('')}</div>`
         : '<div class="empty">No check-ins yet. They show up here after the first weigh-in.</div>'}`;
     return;
   }
@@ -1056,13 +1057,13 @@ export async function viewCheckins(main, user, date) {
     <div class="page-head"><div><h1>${fmtDate(date)}</h1><div class="muted small">${rows.filter(({ r }) => isHere(r)).length} here · ${rows.filter(({ r }) => !isHere(r)).length} absent</div></div></div>
     ${runsD.length ? `<div class="stack" style="margin-bottom:12px">${runsD.map(r => `<a class="card" href="#/history/${r.id}" style="text-decoration:none;color:inherit;display:block"><div class="tiny">Practice${r.siteName ? ' · ' + esc(r.siteName) : ''}</div>
       <b>${esc(r.practiceTitle)}</b>${r.goal?.what ? `<div class="small" style="margin-top:4px">🎯 ${esc(goalText(r.goal))}</div>` : ''}<div class="small muted">${esc(r.status)}${r.actualSec ? ' · ' + Math.round(r.actualSec / 60) + ' min' : ''} ›</div></a>`).join('')}</div>` : '<div class="small muted" style="margin-bottom:12px">No practice was run this day.</div>'}
-    <div class="card" style="padding:0;overflow-x:auto"><table class="list"><tr><th>Wrestler</th><th>Here</th><th>Weight</th><th>Feeling</th><th>Sleep</th><th>Fuel</th><th>Goal</th><th>Hit?</th></tr>
+    <div class="card" style="padding:0;overflow-x:auto"><table class="list"><tr><th>Wrestler</th><th>Here</th><th>Weight</th>${G ? '<th>Feeling</th><th>Sleep</th><th>Fuel</th><th>Goal</th><th>Hit?</th>' : ''}</tr>
       ${rows.map(({ a, r }) => { const p = prev(a.id); const d = typeof r?.weight === 'number' && p ? Math.round((r.weight - p.weight) * 10) / 10 : null;
         return `<tr><td><b>${esc(a.first)} ${esc(a.last)}</b></td><td>${isHere(r) ? '<span class="badge green">Yes</span>' : '<span class="badge red">Absent</span>'}</td>
           <td>${typeof r?.weight === 'number' ? `${r.weight} ${d !== null ? `<span class="small ${d > 0 ? 'up' : d < 0 ? 'down' : 'muted'}">${d > 0 ? '+' : ''}${d}</span>` : ''}` : ''}</td>
-          <td style="font-size:20px">${r?.feel ? FACES[r.feel - 1] : ''}</td><td class="small">${r?.sleepHrs ? r.sleepHrs + 'h ' + (r.sleepQ || '') : ''}</td>
+          ${G ? `<td style="font-size:20px">${r?.feel ? FACES[r.feel - 1] : ''}</td><td class="small">${r?.sleepHrs ? r.sleepHrs + 'h ' + (r.sleepQ || '') : ''}</td>
           <td>${r?.fruitVeg ? '🍎' : ''}${r?.milk ? '🥛' : ''}</td>
-          <td class="small">${esc(goalText(r?.goal))}</td><td>${r?.met === true ? '✅' : r?.met === false ? '⬜' : ''}</td></tr>`; }).join('')}</table></div>`;
+          <td class="small">${esc(goalText(r?.goal))}</td><td>${r?.met === true ? '✅' : r?.met === false ? '⬜' : ''}</td>` : ''}</tr>`; }).join('')}</table></div>`;
   $('#ccsv').onclick = () => {
     const out = [['last', 'first', 'date', 'here', 'weight', 'goal', 'goal_met']].concat(rows.map(({ a, r }) => [a.last, a.first, date, isHere(r) ? 'yes' : 'no', r?.weight ?? '', goalText(r?.goal), r?.met ?? '']));
     download(`check-in-${date}.csv`, out.map(x => x.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
@@ -1098,6 +1099,7 @@ export async function viewMeets(main, user, id) {
   const meet = meets.find(m => m.id === id); if (!meet) { main.innerHTML = '<div class="empty">Meet not found.</div>'; return; }
   const entries = (await store.list('meetentries').catch(() => [])).filter(e => e.meetId === id);
   const roster = athletes.filter(a => a.active !== false && (!sites.length || !meet.site || a.site === meet.site));
+  await loadTeamConfigs(); const G = teamCfg(meet.site).goals; // team setup: goals/reflections on or off
   const entOf = (aid) => entries.find(e => e.athleteId === aid);
   const save = async (aid, patch) => { const cur = entOf(aid) || { meetId: id, athleteId: aid }; const { id: _i, updatedAt, by, ...rest } = cur; const next = { ...rest, ...patch, meetId: id, athleteId: aid };
     await store.put('meetentries', `${id}_${aid}`, next); const k = entries.findIndex(e => e.athleteId === aid); const rec = { ...next, id: `${id}_${aid}` }; if (k >= 0) entries[k] = rec; else entries.push(rec); };
@@ -1109,12 +1111,12 @@ export async function viewMeets(main, user, id) {
   const draw = () => {
     $('#ml').innerHTML = roster.map(a => { const e = entOf(a.id);
       return `<div class="wrow" data-a="${a.id}"><div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div>
-        <div class="as">${e?.goal?.what ? '🎯 ' + esc(goalText(e.goal)) : 'No meet goal yet'}${e?.wins !== undefined ? ` · <b>${e.wins}-${e.losses}</b>` : ''}${e?.feel ? ' · ' + FACES[e.feel - 1] : ''}</div></div>
-        <button class="btn sm ${e?.goal?.what ? 'primary' : ''}" data-act="mgoal">🎯 Goal</button><button class="btn sm ${e?.wentWell ? 'primary' : ''}" data-act="mref">📝 Reflect</button></div>`; }).join('') || '<div class="empty">No wrestlers on the roster for this building.</div>';
+        <div class="as">${G ? (e?.goal?.what ? '🎯 ' + esc(goalText(e.goal)) : 'No meet goal yet') : (e?.wins !== undefined ? '' : 'No results yet')}${e?.wins !== undefined ? `${G ? ' · ' : ''}<b>${e.wins}-${e.losses}</b>${e.place ? ', ' + esc(e.place) : ''}` : ''}${G && e?.feel ? ' · ' + FACES[e.feel - 1] : ''}</div></div>
+        ${G ? `<button class="btn sm ${e?.goal?.what ? 'primary' : ''}" data-act="mgoal">🎯 Goal</button>` : ''}<button class="btn sm ${(G ? e?.wentWell : e?.wins !== undefined) ? 'primary' : ''}" data-act="mref">${G ? '📝 Reflect' : '📝 Results'}</button></div>`; }).join('') || '<div class="empty">No wrestlers on the roster for this building.</div>';
   };
   main.innerHTML = `<div class="row between wrap" style="margin-bottom:12px"><a class="btn ghost sm" href="#/meets">← Meets</a><button class="btn gold sm" id="mcopy">📰 Copy results for the paper</button></div>
-    <div class="page-head"><div><h1>${esc(meet.name)}</h1><div class="muted small">${meet.date ? fmtDate(meet.date) : ''} · ${entries.filter(e => e.goal?.what).length} goals · ${entries.filter(e => e.wentWell).length} reflections</div></div></div>
-    <div class="small muted" style="margin-bottom:8px">Before: each girl sets one SMART goal for this meet with a focus word. After: her record, what went well, what to work on.</div>
+    <div class="page-head"><div><h1>${esc(meet.name)}</h1><div class="muted small">${meet.date ? fmtDate(meet.date) : ''}${G ? ` · ${entries.filter(e => e.goal?.what).length} goals · ${entries.filter(e => e.wentWell).length} reflections` : ` · ${entries.filter(e => e.wins !== undefined).length} results entered`}</div></div></div>
+    <div class="small muted" style="margin-bottom:8px">${G ? 'Before: each girl sets one SMART goal for this meet with a focus word. After: her record, what went well, what to work on.' : 'After the meet: enter each girl\'s record. Then copy the results for the paper.'}</div>
     <div class="plist" id="ml"></div>`;
   $('#mcopy').onclick = async () => { try { await navigator.clipboard.writeText(summary()); toast('Copied. Add a few lines from you and send it to Tina.', 'success'); } catch (e) { prompt('Copy:', summary()); } };
   main.onclick = (ev) => {
@@ -1139,17 +1141,17 @@ export async function viewMeets(main, user, id) {
     }
     if (b.dataset.act === 'mref') {
       const r = { feel: e.feel || 0, goalMet: e.goalMet ?? null };
-      modal({ title: `${a.first}'s reflection`, body: `<div class="stack">
-        ${e.goal?.what ? `<div class="card" style="background:#0d1428"><div class="tiny">Her goal</div><b>${esc(goalText(e.goal))}</b>
+      modal({ title: G ? `${a.first}'s reflection` : `${a.first}'s results`, body: `<div class="stack">
+        ${G && e.goal?.what ? `<div class="card" style="background:#0d1428"><div class="tiny">Her goal</div><b>${esc(goalText(e.goal))}</b>
           <div class="row" style="gap:6px;margin-top:8px"><span class="small">Did you hit it?</span><button class="chip ${r.goalMet === true ? 'on' : ''}" data-act="gm" data-v="1">✓ Yes</button><button class="chip ${r.goalMet === false ? 'on' : ''}" data-act="gm" data-v="0">✗ Not yet</button></div></div>` : ''}
         <div class="grid" style="grid-template-columns:repeat(4,1fr);gap:6px">
           <label class="field"><span class="tiny">Wins</span><input class="input" id="rw" inputmode="numeric" value="${e.wins ?? ''}"></label>
           <label class="field"><span class="tiny">Losses</span><input class="input" id="rl" inputmode="numeric" value="${e.losses ?? ''}"></label>
           <label class="field"><span class="tiny">Pins</span><input class="input" id="rp" inputmode="numeric" value="${e.pins ?? ''}"></label>
           <label class="field"><span class="tiny">Place</span><input class="input" id="rpl" value="${esc(e.place || '')}" placeholder="2nd"></label></div>
-        <div><div class="tiny" style="margin-bottom:6px">How do you feel about today?</div><div class="faces">${FACES.map((f, i) => `<button class="face ${r.feel === i + 1 ? 'on' : ''}" data-act="feel" data-v="${i + 1}"><span>${f}</span><small>${FACE_LABEL[i]}</small></button>`).join('')}</div></div>
+        ${G ? `<div><div class="tiny" style="margin-bottom:6px">How do you feel about today?</div><div class="faces">${FACES.map((f, i) => `<button class="face ${r.feel === i + 1 ? 'on' : ''}" data-act="feel" data-v="${i + 1}"><span>${f}</span><small>${FACE_LABEL[i]}</small></button>`).join('')}</div></div>
         <label class="field"><span class="tiny">What went well?</span><textarea class="input" id="rww" rows="2">${esc(e.wentWell || '')}</textarea></label>
-        <label class="field"><span class="tiny">What will you work on in practice?</span><textarea class="input" id="rwo" rows="2">${esc(e.workOn || '')}</textarea></label></div>`,
+        <label class="field"><span class="tiny">What will you work on in practice?</span><textarea class="input" id="rwo" rows="2">${esc(e.workOn || '')}</textarea></label>` : ''}</div>`,
         footer: `<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save">Save</button>`,
         onAction: async (act, el, w, close) => {
           if (act === 'feel') { r.feel = +el.dataset.v; w.querySelectorAll('.face').forEach(c => c.classList.toggle('on', c === el)); }
@@ -1157,9 +1159,9 @@ export async function viewMeets(main, user, id) {
           if (act === 'save') {
             const n = (sel) => { const v = parseInt(w.querySelector(sel).value); return Number.isFinite(v) ? v : undefined; };
             const patch = { wins: n('#rw'), losses: n('#rl'), pins: n('#rp'), place: w.querySelector('#rpl').value.trim(), feel: r.feel || undefined, goalMet: r.goalMet ?? undefined,
-              wentWell: w.querySelector('#rww').value.trim(), workOn: w.querySelector('#rwo').value.trim() };
+              ...(G ? { wentWell: w.querySelector('#rww').value.trim(), workOn: w.querySelector('#rwo').value.trim() } : {}) };
             Object.keys(patch).forEach(k => patch[k] === undefined && delete patch[k]);
-            try { await save(a.id, patch); close(); draw(); toast('Reflection saved', 'success'); } catch (err) { toast(err.code || err.message, 'error'); }
+            try { await save(a.id, patch); close(); draw(); toast(G ? 'Reflection saved' : 'Results saved', 'success'); } catch (err) { toast(err.code || err.message, 'error'); }
           }
         } });
     }

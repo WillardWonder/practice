@@ -8,7 +8,7 @@ import { catColor, PHRASES } from './seed.js';
 import { blockDuration, compile, newClock, segDur, elapsedMs, remainingMs, catchUp, applyCommand, remainingTotalMs, fmt, fmtDur, practiceDuration, NOW } from './engine.js';
 import * as audio from './audio.js';
 import * as voice from './voice.js';
-import { store, can, isFirebase } from './store.js';
+import { store, can } from './store.js';
 import { TEAM_NAME, PROGRAM_NAME, MOTTO } from './config.js';
 import { teamGoals, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal, isHere } from './roster.js';
 import { loadTeamConfigs, teamCfg } from './team.js';

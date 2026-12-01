@@ -35,6 +35,7 @@ export async function loadTeamConfigs(force = false) {
 }
 // Settings for a building (falls back to the program-wide setup, then defaults). Sync: call loadTeamConfigs() first.
 export function teamCfg(site) {
+  if (!site || site === 'all') site = store.user?.prefs?.site; // "All buildings" / no building: use my own team's setup
   const d = cache?.[docId(site)] || cache?.[docId('all')];
   return { ...DEFAULTS, ...(d || {}), saved: !!d };
 }

@@ -4,7 +4,7 @@
 import { esc, $, $$, toast, modal, confirmBox, download } from './ui.js';
 import { CATEGORIES, LEVELS, catColor, makeRotation, makeGoes, makeRest, makePersonal, drillToBlock, newId } from './seed.js';
 import { blockDuration, practiceDuration, fmtDur, parseDur, clockTimeLabel, minutesBetween, GROUP } from './engine.js';
-import { store, canEditPractice } from './store.js';
+import { store } from './store.js';
 import { blockDetail, printPractice } from './print.js';
 import { openShare } from './share.js';
 import { practiceGoalSheet, goalIsToday, goalText, publishTeamGoal } from './roster.js';

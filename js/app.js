@@ -1,11 +1,10 @@
-import { esc, $, $$, toast, modal, confirmBox, timeAgo, download, getSettings } from './ui.js';
+import { esc, $, $$, toast, modal, confirmBox, timeAgo, download } from './ui.js';
 import { store, can, canEditPractice, ROLES, ROLE_LABEL, isFirebase } from './store.js';
 import { TEMPLATES, CATEGORIES, LEVELS, catColor, PHRASES } from './seed.js';
-import { practiceDuration, blockDuration, fmtDur, fmt, clockTimeLabel, setNowFn } from './engine.js';
+import { practiceDuration, blockDuration, fmtDur, fmt, setNowFn  } from './engine.js';
 import { renderBuilder, flushSave, drillForm, readDrillForm } from './builder.js';
 import { renderLive, teardownLive, settingsModal, runStatus } from './live.js';
 import { readOnlyPractice, printPractice } from './print.js';
-import { openShare } from './share.js';
 import { runChecks } from './check.js';
 import { openDictate } from './dictate.js';
 import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins, viewMeets, viewKiosk, viewPhotoTest, checkinSummary, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal } from './roster.js';
