@@ -11,6 +11,7 @@ import { openDictate } from './dictate.js';
 import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins, viewMeets, viewKiosk, viewPhotoTest, checkinSummary, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal } from './roster.js';
 import { TEAM_NAME, PROGRAM_NAME, MOTTO, OWNER_EMAIL, STAFF_EMAILS } from './config.js';
 import { viewTablet, startTablet, tabletOn } from './tablet.js';
+import { viewTeamSetup, loadTeamConfigs, teamCfg, isSetUp } from './team.js';
 
 const PRESET_VERSION = '3';
 const app = $('#app');
@@ -42,6 +43,7 @@ async function route() {
   document.querySelectorAll('.fsview, .namekey').forEach(x => x.remove()); document.body.classList.remove('printing-key');
   if (!booted) { app.innerHTML = `<div class="login"><div class="muted">Loading…</div></div>`; return; }
   await flushSave();
+  if (user && can(user, 'member') && user.role !== 'athlete') await loadTeamConfigs(); // team setup (once; cached)
   teardownLive();
   const [_, name = '', id = ''] = (location.hash || '#/').slice(1).split('/');
   // Public share pages work signed out
@@ -56,7 +58,7 @@ async function route() {
   if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
   const views = {
     '': viewHome, practices: viewPractices, p: viewPractice, edit: viewEdit, new: viewNew, run: viewRun, live: viewLiveRun,
-    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
+    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
   };
   (views[name] || viewHome)(id);
 }
@@ -437,7 +439,8 @@ async function viewToday() {
   const site = user.prefs?.site || 'all';
   const [ps, ci, sites, waitingN, runs] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => []),
     can(user, 'admin') ? store.listUsers().then(us => us.filter(u => u.role === 'pending').length).catch(() => 0) : 0,
-    store.listRuns().catch(() => [])]);
+    store.listRuns().catch(() => []), loadTeamConfigs()]);
+  const cfg = teamCfg(site);
   ps.forEach(p => { cache[p.id] = p; });
   const t = today();
   const todays = ps.filter(p => p.date === t && !p.canceled && p.ownerUid === user.uid);
@@ -458,17 +461,18 @@ async function viewToday() {
   const otherLive = liveRuns.filter(r => r !== live);
   main.innerHTML = `<div class="today-h"><div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}${sites.find(x => x.id === site) ? ' · ' + esc(sites.find(x => x.id === site).name) : ''}</div>
       <h1>Today</h1><div class="motto">${MOTTO.map(esc).join('<span>•</span>')}</div></div>
+    ${!isSetUp(user) ? `<a class="roomlink" href="#/setup" style="margin:0 0 12px;border-style:solid;border-color:rgba(59,130,246,.55)"><span class="q3-ic" style="--c:#3b82f6">⚙</span><span class="grow"><b>Set up your team (1 minute)</b><small>Pick what your team uses: weigh-ins, sizes, goals, team photo…</small></span><span class="muted">›</span></a>` : ''}
     ${waitingN ? `<a class="roomlink" href="#/admin" style="margin:0 0 12px;border-style:solid;border-color:rgba(250,204,21,.5)"><span class="q3-ic" style="--c:#facc15">👤</span><span class="grow"><b>${waitingN} ${waitingN === 1 ? 'person is' : 'people are'} waiting for approval</b><small>Tap to approve new coaches</small></span><span class="muted">›</span></a>` : ''}
     ${otherLive.length ? `<a class="roomlink" href="#/now" style="margin:0 0 12px;border-style:solid;border-color:rgba(239,68,68,.4)"><span class="q3-ic" style="--c:#ef4444">●</span><span class="grow"><b>${otherLive.length === 1 ? esc(otherLive[0].practiceTitle) + ' is live' : otherLive.length + ' practices are live'}</b><small>${otherLive.map(r => esc(r.siteName || r.coachName || '')).join(' · ')}</small></span><span class="muted">›</span></a>` : ''}
     <div class="stack">
       ${step(1, 'Check girls in', ci && ci.here > 0,
         `${ci && ci.total ? `<div class="ciprog" style="margin:8px 0 6px"><i style="width:${Math.round(ci.here / ci.total * 100)}%"></i></div><div class="small" style="margin-bottom:10px"><b style="color:#86efac">${ci.here} here</b> <span class="muted">of ${ci.total}</span></div>` : '<div class="small muted" style="margin:4px 0 10px">No roster yet. Girls can add themselves on the tablet.</div>'}
-         <div class="two"><a class="btn ${ci && ci.here ? '' : 'primary'}" href="#/weighin">✓ My phone</a><button class="btn" data-act="tablet">📱 Tablet mode</button></div>`)}
+         <div class="${cfg.tablet ? 'two' : ''}"><a class="btn ${ci && ci.here ? '' : 'primary'}" href="#/weighin" style="${cfg.tablet ? '' : 'width:100%'}">✓ ${cfg.tablet ? 'My phone' : 'Check girls in'}</a>${cfg.tablet ? '<button class="btn" data-act="tablet">📱 Tablet mode</button>' : ''}</div>`)}
       ${step(2, "Pick today's practice", !!pick,
         pick ? `<div class="tpick"><b>${esc(pick.title)}</b><span class="small muted">${Math.round(practiceDuration(pick) / 60)} min · ${(pick.blocks || []).length} blocks</span>
             <div class="catbar" style="margin-top:8px">${catbar(pick)}</div></div>
           ${todays.length > 1 ? `<select class="input input-sm" id="tpick" style="margin-bottom:8px">${todays.map(p => `<option value="${p.id}" ${p.id === pick.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select>` : ''}
-          <button class="tgoal ${goalIsToday(pick) ? 'ok' : ''}" data-act="tgoal">🎯 ${goalIsToday(pick) ? esc(goalText(pick.goal)) : 'Add a practice goal <span class="muted">(optional)</span>'}</button>
+          <button class="tgoal ${goalIsToday(pick) ? 'ok' : ''} ${cfg.practiceGoal ? '' : 'hidden'}" data-act="tgoal">🎯 ${goalIsToday(pick) ? esc(goalText(pick.goal)) : 'Add a practice goal <span class="muted">(optional)</span>'}</button>
           <div class="row wrap" style="gap:6px;margin-top:8px"><a class="btn sm" href="#/edit/${pick.id}">✎ Edit</a><button class="btn sm ghost" data-act="tchoose">Use a different one</button></div>`
         : `${repeats.map((x, i) => `<button class="repeat" data-act="repeat" data-i="${i}"><span class="grow"><b>${x.label}</b><small>${esc(x.r.practiceTitle || x.r.practice.title)} · ${Math.round(practiceDuration(x.r.practice) / 60)} min</small></span><span class="dr-plus">›</span></button>`).join('')}
           <div class="small muted" style="margin:${repeats.length ? '10px' : '4px'} 0 10px">${repeats.length ? 'Or use' : 'Use'} one you've run before, build one, or just say what you want.</div>

@@ -11,6 +11,7 @@ import * as voice from './voice.js';
 import { store, can, isFirebase } from './store.js';
 import { TEAM_NAME, PROGRAM_NAME, MOTTO } from './config.js';
 import { teamGoals, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal, isHere } from './roster.js';
+import { loadTeamConfigs, teamCfg } from './team.js';
 
 let S = null;
 
@@ -118,7 +119,7 @@ async function showPrestart() {
     <h1 style="font-size:clamp(28px,5vw,56px);font-weight:900;font-style:italic;text-transform:uppercase">${esc(S.practice.title)}</h1>
     <div class="muted">${Math.round(total / 60)} min · ${S.practice.blocks.length} blocks · ends ~${new Date(Date.now() + (total + st.leadIn) * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
     ${S.sites?.length ? `<label class="field sitepick" style="min-width:260px"><span class="tiny">Where is this practice?</span><select class="input" id="l-site">${S.sites.map(x => `<option value="${x.id}" ${x.id === (S.user.prefs?.site || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
-    <button class="goalcard ${goalIsToday(S.practice) ? 'ok' : 'need'}" data-act="pgoal" id="l-goal" style="max-width:560px">${goalIsToday(S.practice) ? `<span class="tiny">🎯 Today's goal</span><span class="gt">${esc(goalText(S.practice.goal))}</span>` : `<span class="tiny">🎯 Set today's practice goal (optional)</span><span class="gt">${S.practice.goal?.what ? 'Last goal: ' + esc(goalText(S.practice.goal)) : 'Tap to set it'}</span>`}</button>
+    <button class="goalcard ${goalIsToday(S.practice) ? 'ok' : 'need'} ${teamCfg(S.user.prefs?.site).practiceGoal ? '' : 'hidden'}" data-act="pgoal" id="l-goal" style="max-width:560px">${goalIsToday(S.practice) ? `<span class="tiny">🎯 Today's goal</span><span class="gt">${esc(goalText(S.practice.goal))}</span>` : `<span class="tiny">🎯 Set today's practice goal (optional)</span><span class="gt">${S.practice.goal?.what ? 'Last goal: ' + esc(goalText(S.practice.goal)) : 'Tap to set it'}</span>`}</button>
     <button class="go" data-act="start">Start</button>
     <div class="small" id="l-voice" style="color:#93c5fd"></div>
     <div class="row wrap" style="justify-content:center;gap:8px;max-width:640px">
@@ -150,7 +151,7 @@ function needGoal(then, onSkip = null) {
 
 async function startRun() {
   // Goal is optional: offer it once, and Skip goes straight on.
-  if (!goalIsToday(S.practice) && !S.goalAsked) { S.goalAsked = true; return needGoal(() => startRun(), () => startRun()); }
+  if (teamCfg(S.user.prefs?.site).practiceGoal && !goalIsToday(S.practice) && !S.goalAsked) { S.goalAsked = true; return needGoal(() => startRun(), () => startRun()); }
   const ok = await audio.unlock(); audio.unlockVoice(); audio.keepAwake(true);
   if (!ok) toast('Sound is blocked on this device. Tap ⚙ and run a sound check.', 'error');
   if (!can(S.user, 'run')) return toast('Your account can view practices but not run them.', 'error');
@@ -229,7 +230,8 @@ function onRun(run, meta = {}) {
 
 async function paintTeamGoal(site) {
   if (S.goalFor === (site || 'team')) return; S.goalFor = site || 'team';
-  try { const tg = await teamGoals(site || 'all'); const el = $('#l-tgoal'); if (!el) return;
+  try { await loadTeamConfigs(); if (!teamCfg(site).teamGoals) return;
+    const tg = await teamGoals(site || 'all'); const el = $('#l-tgoal'); if (!el) return;
     el.innerHTML = tg.day ? `<span class="tiny">Team goal today</span> ${esc(tg.day)}` : tg.season ? `<span class="tiny">Season goal</span> ${esc(tg.season)}` : '';
     el.classList.toggle('hidden', !(tg.day || tg.season)); } catch (e) {}
 }

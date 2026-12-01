@@ -752,3 +752,12 @@ body:not(.simple) .moreopt { display: none !important; }
 body.onesite .sitepick { display: none !important; }
 .repeat { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; margin-top: 8px; border-radius: 14px; border: 1.5px solid rgba(34,197,94,.45); background: rgba(34,197,94,.08); color: var(--text); cursor: pointer; }
 .repeat b { display: block; font-size: 15px; } .repeat small { color: var(--muted); font-size: 12.5px; }
+/* team setup */
+.tsopt { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--panel); cursor: pointer; }
+.tsopt.on { border-color: rgba(34,197,94,.55); background: rgba(34,197,94,.06); }
+.tsopt > input { width: 22px; height: 22px; margin-top: 2px; accent-color: var(--green); flex: none; }
+.tsopt b { display: block; font-size: 15px; } .tsopt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.tskinds { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
+.tskinds label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.tskinds input { width: 18px; height: 18px; accent-color: var(--green); }
+.tsopt:not(.on) .tskinds { opacity: .45; pointer-events: none; }

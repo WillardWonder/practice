@@ -6,6 +6,7 @@ import { store } from './store.js';
 import { keepAwake } from './audio.js';
 import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes, photoStatus, tagMePhoto } from './roster.js';
 import { TEAM_NAME, MOTTO } from './config.js';
+import { loadTeamConfigs, teamCfg } from './team.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -44,6 +45,8 @@ export async function viewTablet(app) {
   keepAwake(true);
   document.body.classList.add('tablet-mode');
   let athletes = [], recs = [], q = '';
+  await loadTeamConfigs(); let T = teamCfg(C.site), K = T.sizes ? T.sizeKinds : [];
+  const refreshSetup = async () => { await loadTeamConfigs(); T = teamCfg(C.site); K = T.sizes ? T.sizeKinds : []; };
   const reload = async () => {
     const [ath, w] = await Promise.all([store.list('athletes').catch(() => athletes), store.list('weighins', ['date', '==', today()]).catch(() => recs)]);
     athletes = ath.filter(a => a.active !== false && (!C.site || !a.site || a.site === C.site)).sort((a, b) => (a.first || '').localeCompare(b.first || '') || (a.last || '').localeCompare(b.last || ''));
@@ -92,7 +95,9 @@ export async function viewTablet(app) {
     $('#tbody').onclick = (e) => {
       const b = e.target.closest('[data-a],[data-new]'); if (!b) return;
       if (b.dataset.new !== undefined) return newGirl();
-      const a = athletes.find(x => x.id === b.dataset.a); if (a) weight(a);
+      const a = athletes.find(x => x.id === b.dataset.a); if (!a) return;
+      if (T.weigh) return weight(a);
+      checkInNoWeight(a);
     };
   }
 
@@ -120,16 +125,23 @@ export async function viewTablet(app) {
       if (!warned && p && Math.abs(n - p) > 8) { warned = true; const wn = $('#twarn'); wn.textContent = 'That\'s a big change from last time. Check the scale and your number. Tap Next again if it\'s right.'; wn.classList.remove('hidden'); return; }
       nb.disabled = true;
       try { await save(a.id, { weight: n, here: undefined }); } catch (err) { nb.disabled = false; return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
-      if (needsSizes(a)) sizes(a); else afterSizes(a);
+      afterWeigh(a);
     };
   }
+
+  // Team doesn't weigh in: tapping her name checks her in.
+  async function checkInNoWeight(a) {
+    try { await save(a.id, { here: true }); } catch (err) { return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
+    afterWeigh(a);
+  }
+  const afterWeigh = (a) => { if (K.length && needsSizes(a, K)) sizes(a); else afterSizes(a); };
 
   // ---- 2b. Sizes (asked until she has them)
   function sizes(a) {
     idle(60000);
     $('#tbody').innerHTML = `<div class="tab-step tab-sz">
       <h1 class="tab-hi">Your sizes</h1><div class="tab-sub">Singlet: pick <b>one size up</b> from your swimsuit.</div>
-      ${sizeRows(a)}
+      ${sizeRows(a, K)}
       <div class="tab-actions"><button class="tab-btn ghost" data-skip>Not sure, skip</button><button class="tab-btn go" data-next>Next ✓</button></div></div>`;
     bindSizeRows($('#tbody'));
     $('#tbody').onclick = async (e) => {
@@ -145,9 +157,9 @@ export async function viewTablet(app) {
   // ---- 2c. Team photo: tap your face (only if there's a photo and she isn't in it yet)
   async function afterSizes(a) {
     clearTimeout(idleT);
-    let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
-    if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); }
-    feel(a);
+    if (T.photo) { let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
+      if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); } }
+    if (T.goals) feel(a); else thanks(a);
   }
 
   // ---- 3. Feel + word (optional)
@@ -210,7 +222,7 @@ export async function viewTablet(app) {
       try {
         if (!a) { const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site: C.site || '', active: true, addedBy: 'tablet' }); a = { id, first, last, grade, site: C.site || '', active: true }; athletes.push(a); }
       } catch (err) { return toast('Couldn\'t add you. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
-      weight(a, true);
+      if (T.weigh) weight(a, true); else checkInNoWeight(a);
     };
   }
 
@@ -247,5 +259,5 @@ export async function viewTablet(app) {
   home();
   // Pick up check-ins the coach makes from a phone, and roster changes.
   clearInterval(tick);
-  tick = setInterval(async () => { if (!document.body.classList.contains('tablet-mode')) return clearInterval(tick); const onHome = !!document.querySelector('#tg'); await reload(); if (onHome && !q) home(); }, 20000);
+  tick = setInterval(async () => { if (!document.body.classList.contains('tablet-mode')) return clearInterval(tick); const onHome = !!document.querySelector('#tg'); await reload(); await refreshSetup(); if (onHome && !q) home(); }, 20000);
 }

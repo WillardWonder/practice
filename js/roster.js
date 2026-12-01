@@ -3,6 +3,7 @@
 import { esc, $, $$, toast, modal, confirmBox, download } from './ui.js';
 import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
+import { loadTeamConfigs, teamCfg } from './team.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -11,8 +12,10 @@ const full = (a) => `${a.first} ${a.last}`.trim();
 export const SIZES = ['YL', 'XS', 'S', 'M', 'L', 'XL', '2XL'];
 export const SIZE_KINDS = [{ key: 'Singlet', label: 'Singlet', hint: '1 up from swimsuit' }, { key: 'Gear', label: 'Top', hint: 'hoodie / shirt' }, { key: 'Shorts', label: 'Shorts', hint: '' }];
 export const getSize = (a, key) => { const v = key === 'Gear' ? (a.sizes?.Gear || a.sizes?.['T-shirt'] || a.sizes?.Hoodie) : a.sizes?.[key]; return v && v !== '?' ? v : ''; };
-export const needsSizes = (a) => SIZE_KINDS.some(k => !getSize(a, k.key));
-export const sizeRows = (a) => `<div class="szdd">${SIZE_KINDS.map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint ? ` <small>${k.hint}</small>` : ''}</span>
+// kinds = the sizes this team collects (team setup); defaults to all.
+const kindsOf = (kinds) => kinds ? SIZE_KINDS.filter(k => kinds.includes(k.key)) : SIZE_KINDS;
+export const needsSizes = (a, kinds) => kindsOf(kinds).some(k => !getSize(a, k.key));
+export const sizeRows = (a, kinds) => !kindsOf(kinds).length ? '' : `<div class="szdd" style="grid-template-columns:repeat(${kindsOf(kinds).length},1fr)">${kindsOf(kinds).map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint ? ` <small>${k.hint}</small>` : ''}</span>
   <select data-kind="${k.key}"><option value="">Pick size ▾</option>${SIZES.map(z => `<option ${getSize(a, k.key) === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>`).join('')}</div>`;
 export const bindSizeRows = (root) => { root.querySelectorAll('.szdd select').forEach(sl => sl.onchange = () => sl.parentElement.classList.toggle('need', !sl.value)); };
 export const readSizeRows = (root) => Object.fromEntries([...root.querySelectorAll('.szdd select')].map(sl => [sl.dataset.kind, sl.value]));
@@ -54,6 +57,7 @@ export async function viewRoster(main, user) {
   const coach = can(user, 'edit');
   const last = {}; weights.forEach(w => { if (typeof w.weight === 'number' && (!last[w.athleteId] || w.date > last[w.athleteId].date)) last[w.athleteId] = w; });
   if ((rFilter.site === '' || document.body.classList.contains('onesite')) && user.prefs?.site && sites.some(s => s.id === user.prefs.site)) rFilter.site = user.prefs.site;
+  await loadTeamConfigs(); const cfg = teamCfg(rFilter.site && rFilter.site !== 'all' ? rFilter.site : user.prefs?.site);
   const draw = () => {
     const q = rFilter.q.toLowerCase();
     const list = sortGirls(athletes.filter(a => (rFilter.showInactive || a.active !== false) && (!rFilter.site || rFilter.site === 'all' || a.site === rFilter.site)
@@ -71,11 +75,12 @@ export async function viewRoster(main, user) {
     ${coach ? `<a class="todaybar" href="#/weighin" style="margin:0 0 12px"><span class="tb-ic">✓</span><span class="grow"><b>Check-in &amp; weigh-in</b><span class="small">Tap her name, enter her weight</span></span><span class="tb-go">›</span></a>
     <div class="tools">
       <a class="tool" href="#/checkins"><span>◷</span>Check-in history</a>
-      <a class="tool" href="#/meets"><span>🏆</span>Meets</a>
-      <a class="tool" href="#/lineup"><span>📷</span>Team photo</a>
-      <a class="tool" href="#/paper"><span>📰</span>Newspaper</a>
-      <a class="tool" href="#/sizes"><span>👕</span>Sizes</a>
-      <button class="tool" id="tgoals"><span>🎯</span>Team goals</button>
+      ${cfg.meets ? '<a class="tool" href="#/meets"><span>🏆</span>Meets</a>' : ''}
+      ${cfg.paper || cfg.photo ? '<a class="tool" href="#/lineup"><span>📷</span>Team photo</a>' : ''}
+      ${cfg.paper ? '<a class="tool" href="#/paper"><span>📰</span>Newspaper</a>' : ''}
+      ${cfg.sizes ? '<a class="tool" href="#/sizes"><span>👕</span>Sizes</a>' : ''}
+      ${cfg.teamGoals ? '<button class="tool" id="tgoals"><span>🎯</span>Team goals</button>' : ''}
+      <a class="tool" href="#/setup"><span>⚙</span>Team setup</a>
     </div>
     <div class="section-title" style="margin-top:22px">Wrestlers</div>` : ''}
     <div class="row" style="gap:8px;margin-bottom:10px">
@@ -97,7 +102,7 @@ export async function viewRoster(main, user) {
         <button class="dr" data-act="many"><span class="grow"><span class="dr-t" style="text-transform:none">Paste a whole list</span><span class="dr-s">One name per line, from a sheet, text or email</span></span><span class="dr-plus">›</span></button>
         <div class="small muted">Tip: girls can also add themselves on the check-in tablet with “I'm new to the team”.</div></div>`,
       onAction: (act, el, w, close) => { close(); if (act === 'one') editAthlete(null, sites, weights, () => viewRoster(main, user)); if (act === 'many') pasteList(sites, user, () => viewRoster(main, user)); } });
-    $('#tgoals').onclick = async () => { const tg = await teamGoals(rFilter.site || user.prefs?.site); editTeamGoals(tg, () => toast('Team goals saved', 'success')); };
+    if ($('#tgoals')) $('#tgoals').onclick = async () => { const tg = await teamGoals(rFilter.site || user.prefs?.site); editTeamGoals(tg, () => toast('Team goals saved', 'success')); };
     $('#csv').onclick = () => exportCsv(athletes, weights, sites);
   }
   draw();
@@ -243,7 +248,10 @@ export async function viewWeighIn(main, user) {
   wDate ||= today();
   if (wSite === null) wSite = sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all';
   if (document.body.classList.contains('onesite') && sites.some(s => s.id === user.prefs?.site)) wSite = user.prefs.site; // picker hidden: always her building
-  let tg = await teamGoals(wSite), q = '';
+  await loadTeamConfigs();
+  let cfg = teamCfg(wSite);
+  const kinds = () => cfg.sizes ? cfg.sizeKinds : [];
+  let tg = cfg.teamGoals || cfg.goals ? await teamGoals(wSite) : null, q = '';
   const list = () => athletes.filter(a => a.active !== false && (wSite === 'all' || !sites.length || a.site === wSite));
   const recOf = (id, date = wDate) => recs.find(w => w.athleteId === id && w.date === date);
   const isIn = (id) => isHere(recOf(id));
@@ -316,29 +324,29 @@ export async function viewWeighIn(main, user) {
       || `<div class="small muted" style="grid-column:1/-1">${waiting.length ? 'No one matches.' : L.length ? '✓ Everyone is checked in.' : 'No girls on the roster yet. Tap ＋ New girl.'}</div>`;
     $('#wint').classList.toggle('hidden', !inn.length);
     $('#win').innerHTML = inn.filter(match).map(a => { const r = recOf(a.id), p = prevW(a.id); const d = p && typeof r.weight === 'number' ? Math.round((r.weight - p.weight) * 10) / 10 : null;
-      const extra = [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ');
+      const extra = cfg.goals ? [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ') : '';
       return `<div class="wrow" data-a="${a.id}" data-act="weigh">
-        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${needsSizes(a) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${flags(r)}</div></div>
-        <span class="wlock">${typeof r.weight === 'number' ? r.weight : '—'}</span></div>`; }).join('');
+        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${flags(r)}</div></div>
+        <span class="wlock">${typeof r.weight === 'number' ? r.weight : '✓'}</span></div>`; }).join('');
   };
   main.innerHTML = `<div class="page-head" style="margin-bottom:10px"><div style="flex:1"><h1>Check-in</h1>
         <label class="dpick">${wDate === today() ? 'Today' : fmtDate(wDate)} ▾<input type="date" id="wdt" value="${wDate}"></label></div>
-      <button class="btn sm" data-act="tablet">📱 Tablet mode</button></div>
+      <button class="btn sm ${cfg.tablet ? '' : 'hidden'}" data-act="tablet">📱 Tablet mode</button></div>
     <div id="wc" class="small" style="margin-bottom:12px"></div>
     <div class="row" style="gap:8px;margin-bottom:12px">
       <input class="input grow" id="wq" placeholder="🔍 Find a name…" autocomplete="off">
-      <button class="btn" data-act="voice" title="Say names and weights">🎤</button>
+      <button class="btn ${cfg.weigh ? '' : 'hidden'}" data-act="voice" title="Say names and weights">🎤</button>
       <button class="btn primary" data-act="newgirl">＋ New girl</button>
     </div>
     ${sites.length ? `<select class="input input-sm sitepick" id="wst" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-    <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">Tap her name and enter her weight. Anyone not checked in is absent.</div>${sortSelect()}</div>
+    <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">${cfg.weigh ? 'Tap her name and enter her weight.' : 'Tap her name to check her in.'} Anyone not checked in is absent.</div>${sortSelect()}</div>
     <div class="kgrid" id="wwait"></div>
-    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to fix weight or add a goal</span></div><div class="plist" id="win"></div>
+    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to ${cfg.weigh ? 'fix her weight' : 'change'}${cfg.goals ? ' or add a goal' : ''}</span></div><div class="plist" id="win"></div>
     <div class="row wrap" style="gap:8px;margin-top:22px"><a class="btn ghost sm" href="#/checkins">◷ Check-in history</a><button class="btn ghost sm" id="wcsv">⬇ Export this day</button><a class="btn go sm" href="#/" style="margin-left:auto">Done → Today</a></div>`;
   $('#wq').oninput = (e) => { q = e.target.value; draw(); };
   bindSort(main, draw);
   $('#wdt').onchange = (e) => { wDate = e.target.value || today(); viewWeighIn(main, user); };
-  $('#wst') && ($('#wst').onchange = async (e) => { wSite = e.target.value; tg = await teamGoals(wSite); draw(); });
+  $('#wst') && ($('#wst').onchange = () => { wSite = $('#wst').value; viewWeighIn(main, user); }); // other building = other team setup
   $('#wcsv').onclick = () => {
     const rows = [['last', 'first', 'date', 'status', 'weight', 'change', 'feeling_1to5', 'sleep_hrs', 'sleep', 'fruit_veg', 'milk', 'goal_word', 'goal', 'last_goal_met']].concat(list().map(a => { const r = recOf(a.id), p = prevW(a.id);
       return [a.last, a.first, wDate, isIn(a.id) ? 'here' : 'absent', r?.weight ?? '', typeof r?.weight === 'number' && p ? Math.round((r.weight - p.weight) * 10) / 10 : '', r?.feel || '', r?.sleepHrs || '', r?.sleepQ || '', r?.fruitVeg ?? '', r?.milk ?? '', r?.goal?.word || '', goalText(r?.goal), r?.prevMet ?? '']; }));
@@ -348,28 +356,34 @@ export async function viewWeighIn(main, user) {
   // Weigh one girl: big weight box. Saving the weight = checked in.
   const weighSheet = (a) => {
     const r = recOf(a.id), p = prevW(a.id);
+    // No weigh-in for this team and nothing to ask: tapping her name checks her in.
+    if (!cfg.weigh && !isIn(a.id) && !(kinds().length && needsSizes(a, kinds()))) {
+      saveRec(a.id, { here: true }).then(() => { q = ''; $('#wq').value = ''; draw(); toast(`✓ ${a.first} checked in`, 'success'); }).catch(e => toast('Not saved: ' + (e.code || e.message), 'error'));
+      return;
+    }
     const m = modal({ title: `${a.first} ${a.last}`, body: `<div class="stack" style="text-align:center">
-        <div class="tiny">Weight</div>
+        ${cfg.weigh ? `<div class="tiny">Weight</div>
         <input class="input kw" id="ww" inputmode="decimal" enterkeyhint="done" value="${typeof r?.weight === 'number' ? r.weight : ''}" placeholder="—" autocomplete="off">
-        <div class="small muted">${p ? `Last: ${p.weight} on ${fmtDate(p.date)}` : 'First weigh-in'}</div>
-        ${sizeRows(a)}
-        <button class="btn go xl" data-act="wsave" style="width:100%">✓ Check in</button>
+        <div class="small muted">${p ? `Last: ${p.weight} on ${fmtDate(p.date)}` : 'First weigh-in'}</div>` : ''}
+        ${sizeRows(a, kinds())}
+        <button class="btn go xl" data-act="wsave" style="width:100%">${isIn(a.id) ? '✓ Save' : '✓ Check in'}</button>
         <button class="btn hidden" data-act="wphoto">📷 Check in + tap her face in the team photo</button>
-        <button class="btn ghost" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
+        <button class="btn ghost ${cfg.goals ? '' : 'hidden'}" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
         ${isIn(a.id) ? '<button class="btn ghost sm" data-act="wabs" style="color:#fca5a5">Undo check-in (she\'s not here)</button>' : ''}</div>`,
       onAction: async (act, el, w, close) => {
         if (act === 'wabs') { try { await saveRec(a.id, { weight: undefined, here: undefined }); close(); draw(); } catch (e) { toast(e.code || e.message, 'error'); } return; }
-        const n = Math.round(parseFloat(w.querySelector('#ww').value) * 10) / 10;
-        if (!(n > 0 && n < 500)) { w.querySelector('#ww').focus(); return toast('Type her weight to check her in', 'error'); }
-        try { await saveRec(a.id, { weight: n, absent: undefined }); await saveSizes(a, readSizeRows(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
-        close(); q = ''; $('#wq').value = ''; draw(); toast(`${a.first} checked in at ${n}`, 'success');
+        let n = null;
+        if (cfg.weigh) { n = Math.round(parseFloat(w.querySelector('#ww').value) * 10) / 10;
+          if (!(n > 0 && n < 500)) { w.querySelector('#ww').focus(); return toast('Type her weight to check her in', 'error'); } }
+        try { await saveRec(a.id, cfg.weigh ? { weight: n, absent: undefined } : { here: true, absent: undefined }); await saveSizes(a, readSizeRows(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
+        close(); q = ''; $('#wq').value = ''; draw(); toast(cfg.weigh ? `${a.first} checked in at ${n}` : `✓ ${a.first} checked in`, 'success');
         if (act === 'wmore') openGoal(a);
         if (act === 'wphoto') { const r = await tagMePhoto(a, wSite); if (r === 'tagged') toast(`${a.first} tagged in the team photo`, 'success'); }
       } });
-    photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) m.el.querySelector('[data-act=wphoto]')?.classList.remove('hidden'); }).catch(() => {});
+    if (cfg.photo) photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) m.el.querySelector('[data-act=wphoto]')?.classList.remove('hidden'); }).catch(() => {});
     bindSizeRows(m.el);
-    const inp = m.el.querySelector('#ww'); setTimeout(() => { inp.focus(); inp.select(); }, 60);
-    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-act=wsave]').click(); } };
+    const inp = m.el.querySelector('#ww'); if (inp) { setTimeout(() => { inp.focus(); inp.select(); }, 60);
+      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-act=wsave]').click(); } }; }
   };
   const openGoal = (a) => goalSheet(a, recOf(a.id), prevGoal(a.id), tg, async (goal, prevMet, pg, well) => {
     await saveRec(a.id, { ...(goal ? { goal } : {}), ...well, ...(prevMet !== null ? { prevMet } : {}) });
@@ -382,26 +396,26 @@ export async function viewWeighIn(main, user) {
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><label class="field"><span class="tiny">First name</span><input class="input" id="nf" autocapitalize="words" autocomplete="off"></label>
           <label class="field"><span class="tiny">Last name</span><input class="input" id="nl" autocapitalize="words" autocomplete="off"></label></div>
         <label class="field"><span class="tiny">Grade</span><select class="input" id="ng"><option value=""></option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
-        <label class="field" style="text-align:center"><span class="tiny">Weight today</span><input class="input kw" id="nw" inputmode="decimal" placeholder="—"></label>
-        ${sizeRows({})}
+        ${cfg.weigh ? '<label class="field" style="text-align:center"><span class="tiny">Weight today</span><input class="input kw" id="nw" inputmode="decimal" placeholder="—"></label>' : ''}
+        ${sizeRows({}, kinds())}
         <div class="small muted">Ask her to spell her name. She's added to the roster and checked in.</div></div>`,
       footer: `<button class="btn" data-act="close">Cancel</button><button class="btn go lg" data-act="nsave">✓ Add &amp; check in</button>`,
       onAction: async (act, el, w, close) => {
         if (act !== 'nsave') return;
         const capw = (x) => x.trim().replace(/\s+/g, ' ').replace(/(^|[\s'-])([a-z])/g, (mm, p1, p2) => p1 + p2.toUpperCase());
         const first = capw(w.querySelector('#nf').value), last = capw(w.querySelector('#nl').value), grade = w.querySelector('#ng').value;
-        const n = Math.round(parseFloat(w.querySelector('#nw').value) * 10) / 10;
+        const n = cfg.weigh ? Math.round(parseFloat(w.querySelector('#nw').value) * 10) / 10 : null;
         if (!first || !last) return toast('First and last name, please', 'error');
-        if (!(n > 0 && n < 500)) return toast('Type her weight', 'error');
+        if (cfg.weigh && !(n > 0 && n < 500)) return toast('Type her weight', 'error');
         let a = athletes.find(x => x.first.toLowerCase() === first.toLowerCase() && x.last.toLowerCase() === last.toLowerCase());
         el.disabled = true;
         try {
           const sizes = Object.fromEntries(Object.entries(readSizeRows(w)).filter(([, v]) => v));
           if (!a) { const site = wSite !== 'all' ? wSite : (user.prefs?.site || ''); const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site, active: true, sizes }); a = { id, first, last, grade, site, active: true, sizes }; athletes.push(a); athletes.sort(sortAth); }
           else await saveSizes(a, sizes);
-          await saveRec(a.id, { weight: n, absent: undefined });
-          close(); draw(); toast(`${first} ${last} added and checked in at ${n}`, 'success');
-          photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) tagMePhoto(a, wSite); }).catch(() => {});
+          await saveRec(a.id, cfg.weigh ? { weight: n, absent: undefined } : { here: true, absent: undefined });
+          close(); draw(); toast(`${first} ${last} added and checked in${cfg.weigh ? ' at ' + n : ''}`, 'success');
+          if (cfg.photo) photoStatus(a, wSite).then(st => { if (st.photo && !st.tagged) tagMePhoto(a, wSite); }).catch(() => {});
         } catch (e) { el.disabled = false; toast('Not saved: ' + (e.code || e.message), 'error'); }
       } });
     bindSizeRows(m.el);
@@ -883,13 +897,16 @@ export async function viewSizes(main, user) {
   const [{ athletes, sites }, weights] = await Promise.all([load(), loadWeights()]);
   const last = {}; weights.forEach(w => { if (typeof w.weight === 'number' && (!last[w.athleteId] || w.date > last[w.athleteId].date)) last[w.athleteId] = w; });
   let site = sites.some(x => x.id === user.prefs?.site) ? user.prefs.site : 'all';
+  await loadTeamConfigs();
+  const K = () => { const c = teamCfg(site); return kindsOf(c.sizeKinds?.length ? c.sizeKinds : null); };
+  const cols = () => `grid-template-columns:1fr${' 64px'.repeat(K().length)}`;
   const list = () => sortGirls(athletes.filter(a => a.active !== false && (site === 'all' || !sites.length || a.site === site)), a => last[a.id]?.weight ?? null);
-  const totals = () => SIZE_KINDS.map(k => { const c = {}; let miss = 0; list().forEach(a => { const v = getSize(a, k.key); if (v) c[v] = (c[v] || 0) + 1; else miss++; });
+  const totals = () => K().map(k => { const c = {}; let miss = 0; list().forEach(a => { const v = getSize(a, k.key); if (v) c[v] = (c[v] || 0) + 1; else miss++; });
     return `<div class="szt"><b>${k.label}</b><span>${SIZES.filter(z => c[z]).map(z => `<span class="badge">${z} × ${c[z]}</span>`).join(' ') || '<span class="muted small">none yet</span>'}${miss ? ` <span class="small" style="color:#fde68a">${miss} missing</span>` : ''}</span></div>`; }).join('');
   const sel = (a, k) => `<select class="szsel ${getSize(a, k) ? '' : 'need'}" data-a="${a.id}" data-k="${k}"><option value="">—</option>${SIZES.map(z => `<option ${getSize(a, k) === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`;
   const draw = () => {
     $('#szt').innerHTML = totals();
-    $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh"><span>Name</span>${SIZE_KINDS.map(k => `<span>${k.label}</span>`).join('')}</div>${list().map(a => `<div class="szrow2"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${SIZE_KINDS.map(k => sel(a, k.key)).join('')}</div>`).join('')}</div>`
+    $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh" style="${cols()}"><span>Name</span>${K().map(k => `<span>${k.label}</span>`).join('')}</div>${list().map(a => `<div class="szrow2" style="${cols()}"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${K().map(k => sel(a, k.key)).join('')}</div>`).join('')}</div>`
       : '<div class="empty">No active wrestlers yet.</div>';
   };
   main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under her weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
@@ -900,7 +917,7 @@ export async function viewSizes(main, user) {
   bindSort(main, draw);
   $('#szs') && ($('#szs').onchange = (e) => { site = e.target.value; draw(); });
   $('#szcsv').onclick = () => {
-    const rows = [['last', 'first', 'grade', 'weight', 'singlet', 'top (hoodie/shirt)', 'shorts']].concat(list().map(a => [a.last, a.first, a.grade || '', last[a.id]?.weight ?? '', ...SIZE_KINDS.map(k => getSize(a, k.key))]));
+    const rows = [['last', 'first', 'grade', 'weight', ...K().map(k => k.label.toLowerCase())]].concat(list().map(a => [a.last, a.first, a.grade || '', last[a.id]?.weight ?? '', ...K().map(k => getSize(a, k.key))]));
     download(`sizes-${today()}.csv`, rows.map(r => r.map(v => `"${String(v ?? '')}"`).join(',')).join('\n'), 'text/csv');
   };
   $('#szl').onchange = async (e) => {

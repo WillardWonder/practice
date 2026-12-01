@@ -8,6 +8,7 @@ import { store, canEditPractice } from './store.js';
 import { blockDetail, printPractice } from './print.js';
 import { openShare } from './share.js';
 import { practiceGoalSheet, goalIsToday, goalText, publishTeamGoal } from './roster.js';
+import { loadTeamConfigs, teamCfg } from './team.js';
 
 let P = null, root = null, user = null, drills = [], saveTimer = null, saveState = 'saved', sortable = null, showDetails = false;
 
@@ -60,6 +61,7 @@ function drawAll() {
 }
 function drawGoal() {
   const el = $('#b-goal'); if (!el) return;
+  if (!teamCfg(store.user?.prefs?.site).practiceGoal) { el.innerHTML = ''; loadTeamConfigs().then(() => { if (teamCfg(store.user?.prefs?.site).practiceGoal) drawGoal(); }); return; }
   const fresh = goalIsToday(P);
   el.innerHTML = `<button class="tgoal ${fresh ? 'ok' : ''}" data-act="goal">🎯 ${fresh ? esc(goalText(P.goal)) : 'Add a practice goal <span class="muted">(optional)</span>'}</button>`;
 }
