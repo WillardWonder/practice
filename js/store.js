@@ -147,7 +147,8 @@ const fb = {
       const allowed = invited || STAFF_EMAILS.includes(email) || ALLOWED_DOMAINS.some(d => email.endsWith('@' + d));
       if (!allowed) return { uid: u.uid, email, name: u.displayName || email, role: 'denied' };
       if (!u.emailVerified) return { uid: u.uid, email, name: u.displayName || email, role: 'unverified' };
-      await m.setDoc(ref, { email, name: u.displayName || email.split('@')[0], role, createdAt: m.serverTimestamp() });
+      let requestedRole = ''; try { requestedRole = localStorage.getItem('practice-wants') || ''; } catch {}
+      await m.setDoc(ref, { email, name: u.displayName || email.split('@')[0], role, createdAt: m.serverTimestamp(), ...(requestedRole ? { prefs: { requestedRole } } : {}) });
       snap = await m.getDoc(ref);
     }
     const d = snap.data();

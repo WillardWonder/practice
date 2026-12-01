@@ -9,7 +9,7 @@ import { openShare } from './share.js';
 import { runChecks } from './check.js';
 import { openDictate } from './dictate.js';
 import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins, viewMeets, viewKiosk, viewPhotoTest, checkinSummary, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal } from './roster.js';
-import { TEAM_NAME, PROGRAM_NAME, MOTTO, OWNER_EMAIL } from './config.js';
+import { TEAM_NAME, PROGRAM_NAME, MOTTO, OWNER_EMAIL, STAFF_EMAILS } from './config.js';
 import { viewTablet, startTablet, tabletOn } from './tablet.js';
 
 const PRESET_VERSION = '3';
@@ -159,16 +159,21 @@ const authMsg = (e) => ({ 'auth/invalid-credential': 'Wrong email or password.',
   'auth/popup-closed-by-user': 'Sign-in window closed.', 'auth/unauthorized-domain': 'This website isn\'t authorized in Firebase yet (Authentication → Settings → Authorized domains).',
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.', 'auth/email-already-in-use': 'That email already has an account. Sign in instead, or use Forgot password.', 'auth/weak-password': 'Use at least 8 characters.' }[e.code] || e.message);
 
+const WANTS = [['coach', '🧢 Coach'], ['athlete', '🤼 Wrestler'], ['viewer', '👪 Parent / other']];
 function signUpModal() {
   modal({ title: 'Create an account', body: `<form class="stack" id="suf">
       <input class="input" id="sn" placeholder="Your name" required>
       <input class="input" type="email" id="se" placeholder="Email (@mapsedu.org or approved staff)" required>
       <input class="input" type="password" id="sp" placeholder="Password (8+ characters)" minlength="8" required>
+      <div><div class="tiny" style="margin-bottom:6px">I am a…</div><div class="seg" id="swant" style="width:100%">${WANTS.map(([k, l], i) => `<button type="button" data-w="${k}" class="${i === 0 ? 'on' : ''}" style="flex:1">${l}</button>`).join('')}</div></div>
       <div class="small muted">We'll email you a link to confirm the address before you can get in.</div>
       <button class="btn primary lg" style="width:100%">Create account</button></form>`,
     onAction: () => {} });
+  let want = 'coach';
+  $('#swant').onclick = (e) => { const b = e.target.closest('[data-w]'); if (!b) return; want = b.dataset.w; $$('#swant [data-w]').forEach(x => x.classList.toggle('on', x === b)); };
   $('#suf').onsubmit = async (e) => {
     e.preventDefault();
+    try { localStorage.setItem('practice-wants', want); } catch {}
     const em = $('#se').value.trim();
     // Invited people may use any email. The invite list can't be read before
     // sign-in, so the security rules make the final call after the email is verified.
@@ -195,12 +200,17 @@ function viewPending() {
   }
   app.innerHTML = `<div class="login"><div class="card pad-lg stack">
     <div class="tiny">${esc(TEAM_NAME)}</div><h1>Almost there</h1>
-    <p>You're signed in as <b>${esc(user.email)}</b>, but an admin coach still needs to approve your account.</p>
+    <p>You're signed in as <b>${esc(user.email)}</b>. An admin coach (Coach Josh) needs to approve you. You'll get in as soon as he does.</p>
+    <div><div class="tiny" style="margin-bottom:6px">I am a…</div><div class="seg" id="pwant" style="width:100%">${WANTS.map(([k, l]) => `<button type="button" data-w="${k}" class="${(user.prefs?.requestedRole) === k ? 'on' : ''}" style="flex:1">${l}</button>`).join('')}</div>
+      <div class="small muted" id="pwmsg" style="margin-top:6px">${user.prefs?.requestedRole ? 'Got it. Coach Josh will see your request.' : 'Pick one so Coach Josh knows how to set you up.'}</div></div>
     ${user.error ? `<p class="small" style="color:#fca5a5">${esc(user.error)}</p>` : ''}
     ${user.email === OWNER_EMAIL ? '<p class="small" style="color:#fde68a">You\'re the owner. Sign out and use <b>Sign in with Google</b> so your email is verified.</p>' : ''}
     <button class="btn" id="re">Check again</button><button class="btn danger" id="out">Sign out</button></div></div>`;
   $('#re').onclick = () => location.reload();
   $('#out').onclick = () => store.signOut();
+  $('#pwant').onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return;
+    try { await store.setMyPrefs({ requestedRole: b.dataset.w }); $$('#pwant [data-w]').forEach(x => x.classList.toggle('on', x === b)); $('#pwmsg').textContent = 'Got it. Coach Josh will see your request.'; }
+    catch (err) { toast(err.code || err.message, 'error'); } };
 }
 
 // ---- Home ------------------------------------------------------------
@@ -241,7 +251,8 @@ const pDate = (p) => p.date ? new Date(p.date + 'T12:00').toLocaleDateString([],
 function prow(p) {
   const total = practiceDuration(p);
   const live = liveRuns.find(r => r.practiceId === p.id);
-  const meta = [`${Math.round(total / 60)} min`, `${(p.blocks || []).length} blocks`, pDate(p), p.canceled ? 'canceled' : '', (p.levels || []).join(', ')].filter(Boolean).join(' · ');
+  const mine = p.ownerUid === user.uid;
+  const meta = [!mine && p.ownerName ? `👤 ${p.ownerName}` : '', `${Math.round(total / 60)} min`, `${(p.blocks || []).length} blocks`, pDate(p), p.canceled ? 'canceled' : '', (p.levels || []).join(', ')].filter(Boolean).join(' · ');
   return `<div class="prow" data-open="${p.id}">
     <div class="grow" style="min-width:0">
       <div class="pr-t">${esc(p.title)}${live ? ' <span class="badge red">LIVE</span>' : ''}</div>
@@ -285,10 +296,18 @@ function practiceMenu(p) {
     } });
 }
 
+// Pickers: my practices first, then other coaches' (with their name), so I can borrow one.
+function mineFirst(list, row) {
+  const mine = list.filter(p => p.ownerUid === user.uid), others = list.filter(p => p.ownerUid !== user.uid);
+  const byCoach = {}; others.forEach(p => { (byCoach[p.ownerName || 'Other coaches'] ||= []).push(p); });
+  return (mine.length ? `<div class="section-title" style="margin-top:4px">My practices</div>${mine.map(row).join('')}` : '<div class="small muted" style="margin:4px 0 8px">You don\'t have any of your own yet. Use one from another coach below.</div>')
+    + Object.entries(byCoach).map(([n, ps]) => `<div class="section-title">👤 ${esc(n)}</div>${ps.map(row).join('')}`).join('')
+    || '<div class="empty">No saved practices yet.</div>';
+}
 function pickToRun(list) {
   let q = '';
-  const rows = () => list.filter(p => (p.blocks || []).length && (!q || (p.title + ' ' + (p.blocks || []).map(b => b.title).join(' ')).toLowerCase().includes(q.toLowerCase())))
-    .map(p => `<button class="dr" data-act="go" data-id="${p.id}"><span class="grow"><span class="dr-t">${esc(p.title)}</span><span class="dr-s">${Math.round(practiceDuration(p) / 60)} min · ${(p.blocks || []).length} blocks${p.date ? ' · last set ' + pDate(p) : ''}</span></span><span class="dr-plus" style="background:var(--green);color:#052e12">▶</span></button>`).join('') || '<div class="empty">No saved practices yet.</div>';
+  const rows = () => mineFirst(list.filter(p => (p.blocks || []).length && (!q || (p.title + ' ' + (p.blocks || []).map(b => b.title).join(' ')).toLowerCase().includes(q.toLowerCase()))),
+    (p) => `<button class="dr" data-act="go" data-id="${p.id}"><span class="grow"><span class="dr-t">${esc(p.title)}</span><span class="dr-s">${Math.round(practiceDuration(p) / 60)} min · ${(p.blocks || []).length} blocks${p.date ? ' · last set ' + pDate(p) : ''}</span></span><span class="dr-plus" style="background:var(--green);color:#052e12">▶</span></button>`);
   const m = modal({ title: 'Run a saved practice', wide: true, body: `<input class="input" id="rq" placeholder="🔍 Search…"><div class="drs" id="rl">${rows()}</div>`,
     onAction: (a, el, w, close) => { if (a === 'go') { close(); location.hash = `#/run/${el.dataset.id}`; } } });
   m.el.querySelector('#rq').oninput = (e) => { q = e.target.value; m.el.querySelector('#rl').innerHTML = rows(); };
@@ -303,24 +322,26 @@ async function duplicate(id, overrides = {}) {
 }
 
 // ---- Practices -------------------------------------------------------
-let pFilter = { q: '', tab: 'all', level: '' };
+let pFilter = { q: '', tab: null, level: '' };
 async function viewPractices() {
   shell('practices', `<div class="muted">Loading…</div>`);
   const ps = await store.listPractices().catch(e => { toast(e.message, 'error'); return []; });
   ps.forEach(p => { cache[p.id] = p; });
   const draw = () => {
     const f = pFilter, q = f.q.toLowerCase(), t = today();
+    f.tab ||= can(user, 'edit') ? 'mine' : 'all';
     const list = ps.filter(p => (!q || (p.title + ' ' + (p.notes || '') + ' ' + (p.blocks || []).map(b => b.title).join(' ')).toLowerCase().includes(q))
       && (!f.level || (p.levels || []).includes(f.level))
-      && (f.tab === 'all' ? !p.canceled : f.tab === 'mine' ? p.ownerUid === user.uid : f.tab === 'upcoming' ? p.date >= t && !p.canceled : f.tab === 'canceled' ? p.canceled : true));
-    $('#plist').innerHTML = list.length ? list.map(prow).join('') : `<div class="empty">No practices match.</div>`;
+      && (f.tab === 'all' ? !p.canceled : f.tab === 'mine' ? p.ownerUid === user.uid && !p.canceled : f.tab === 'upcoming' ? p.ownerUid === user.uid && p.date >= t && !p.canceled : f.tab === 'canceled' ? p.canceled : true));
+    const empty = f.tab === 'mine' ? `No practices of yours yet. Build one with <b>＋ New</b>, or find one in <b>All coaches</b> and tap it to make your own copy.` : 'No practices match.';
+    $('#plist').innerHTML = list.length ? list.map(prow).join('') : `<div class="empty">${empty}</div>`;
     bindRows();
   };
   $('main').innerHTML = `${plansNav('practices')}<div class="page-head"><h1>Practices</h1>
       <div class="row" style="gap:6px">${can(user, 'edit') ? `<button class="btn sm" data-dictate>🎤 Say it</button><a class="btn primary sm" href="#/new/blank">＋ New</a>` : ''}</div></div>
     <input class="input" id="q" placeholder="🔍 Search practices or drills…" value="${esc(pFilter.q)}" style="margin-bottom:10px">
     <div class="chips" style="margin-bottom:14px">
-      ${[['all', 'All'], ['upcoming', 'Upcoming'], ['mine', 'Mine']].map(([k, l]) => `<button class="chip ${pFilter.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}
+      ${(can(user, 'edit') ? [['mine', 'My practices'], ['upcoming', 'My upcoming'], ['all', 'All coaches']] : [['all', 'All'], ['upcoming', 'Upcoming']]).map(([k, l]) => `<button class="chip ${(pFilter.tab || (can(user, 'edit') ? 'mine' : 'all')) === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}
       <select class="chip" id="lv" style="appearance:none;-webkit-appearance:none"><option value="">All levels ▾</option>${LEVELS.map(l => `<option ${pFilter.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     <div class="plist" id="plist"></div>
@@ -407,10 +428,11 @@ async function viewToday() {
   if (!can(user, 'edit')) { location.hash = '#/'; return; }
   const main = $('main'); main.innerHTML = '<div class="muted">Loading…</div>';
   const site = user.prefs?.site || 'all';
-  const [ps, ci, sites] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => [])]);
+  const [ps, ci, sites, waitingN] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => []),
+    can(user, 'admin') ? store.listUsers().then(us => us.filter(u => u.role === 'pending').length).catch(() => 0) : 0]);
   ps.forEach(p => { cache[p.id] = p; });
   const t = today();
-  const todays = ps.filter(p => p.date === t && !p.canceled);
+  const todays = ps.filter(p => p.date === t && !p.canceled && p.ownerUid === user.uid);
   let pick = todays.find(p => p.id === sessionStorage.getItem('today-pick')) || todays[0] || null;
   const live = liveRuns.find(r => pick && r.practiceId === pick.id);
   const here = ci ? ci.total - ci.absent : 0;
@@ -418,6 +440,7 @@ async function viewToday() {
   const otherLive = liveRuns.filter(r => r !== live);
   main.innerHTML = `<div class="today-h"><div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}${sites.find(x => x.id === site) ? ' · ' + esc(sites.find(x => x.id === site).name) : ''}</div>
       <h1>Today</h1><div class="motto">${MOTTO.map(esc).join('<span>•</span>')}</div></div>
+    ${waitingN ? `<a class="roomlink" href="#/admin" style="margin:0 0 12px;border-style:solid;border-color:rgba(250,204,21,.5)"><span class="q3-ic" style="--c:#facc15">👤</span><span class="grow"><b>${waitingN} ${waitingN === 1 ? 'person is' : 'people are'} waiting for approval</b><small>Tap to approve new coaches</small></span><span class="muted">›</span></a>` : ''}
     ${otherLive.length ? `<a class="roomlink" href="#/now" style="margin:0 0 12px;border-style:solid;border-color:rgba(239,68,68,.4)"><span class="q3-ic" style="--c:#ef4444">●</span><span class="grow"><b>${otherLive.length === 1 ? esc(otherLive[0].practiceTitle) + ' is live' : otherLive.length + ' practices are live'}</b><small>${otherLive.map(r => esc(r.siteName || r.coachName || '')).join(' · ')}</small></span><span class="muted">›</span></a>` : ''}
     <div class="stack">
       ${step(1, 'Check girls in', ci && ci.here > 0,
@@ -450,7 +473,7 @@ async function viewToday() {
     if (a.dataset.act === 'tchoose') {
       const saved = ps.filter(p => !p.canceled && (p.blocks || []).length && p.date !== t);
       let q = '';
-      const rows = () => saved.filter(p => !q || p.title.toLowerCase().includes(q.toLowerCase())).map(p => `<button class="dr" data-act="use" data-id="${p.id}"><span class="grow"><span class="dr-t">${esc(p.title)}</span><span class="dr-s">${Math.round(practiceDuration(p) / 60)} min · ${(p.blocks || []).length} blocks${p.date ? ' · last ' + pDate(p) : ''}</span></span><span class="dr-plus">›</span></button>`).join('') || '<div class="empty">No saved practices yet.</div>';
+      const rows = () => mineFirst(saved.filter(p => !q || p.title.toLowerCase().includes(q.toLowerCase())), (p) => `<button class="dr" data-act="use" data-id="${p.id}"><span class="grow"><span class="dr-t">${esc(p.title)}</span><span class="dr-s">${Math.round(practiceDuration(p) / 60)} min · ${(p.blocks || []).length} blocks${p.date ? ' · last ' + pDate(p) : ''}</span></span><span class="dr-plus">›</span></button>`);
       const m = modal({ title: 'Use a saved practice today', wide: true, body: `<div class="small muted" style="margin-bottom:8px">Makes a copy dated today, so the original stays as it was.</div><input class="input" id="tq" placeholder="🔍 Search…"><div class="drs" id="tl">${rows()}</div>`,
         onAction: async (act, el, w, close) => {
           if (act !== 'use') return; close();
@@ -628,8 +651,19 @@ async function viewAdmin() {
   shell('', `<div class="muted">Loading…</div>`);
   const [users, invites, sites] = await Promise.all([store.listUsers().catch(() => []), store.listInvites().catch(() => []), store.listSites().catch(() => [])]);
   const assignable = ROLES.filter(r => r !== 'owner');
+  const waiting = users.filter(u => u.role === 'pending');
+  const wantLabel = (u) => ({ coach: '🧢 says: Coach', athlete: '🤼 says: Wrestler', viewer: '👪 says: Parent / other' })[u.prefs?.requestedRole] || 'didn\'t say';
+  const appUrl = location.origin + location.pathname;
   $('main').innerHTML = `<div class="page-head"><h1>Admin</h1></div>
     ${!isFirebase ? '<div class="card" style="border-color:#a16207">Local Demo mode: user management needs Firebase.</div>' : ''}
+    <div class="section-title">Waiting for approval${waiting.length ? ` (${waiting.length})` : ''}</div>
+    <div class="plist">${waiting.map(u => `<div class="prow" style="flex-wrap:wrap"><div class="grow" style="min-width:180px"><div class="pr-t" style="text-transform:none">${esc(u.name || u.email)}</div><div class="pr-s">${esc(u.email)} · ${wantLabel(u)}</div></div>
+        <div class="row wrap" style="gap:6px"><button class="btn go sm" data-approve="${u.uid}" data-r="coach">✓ Coach</button><button class="btn sm" data-approve="${u.uid}" data-r="athlete">Wrestler</button><button class="btn sm" data-approve="${u.uid}" data-r="viewer">Viewer</button></div></div>`).join('')
+      || '<div class="small muted">No one is waiting. New coaches who sign up show up here for one-tap approval.</div>'}</div>
+    <div class="section-title">Invite a coach</div>
+    <div class="card stack"><div class="small muted">Staff on the approved list (${STAFF_EMAILS.length} emails) get Coach automatically. For anyone else, add an invite below with their exact email, then send them this message:</div>
+      <textarea class="input" id="invmsg" rows="4" readonly>Hi! I added you as a coach on our Bluejays Girls Wrestling practice app. Open ${appUrl} and tap "Create an account" (or "Sign in with Google" if you use Gmail) with the same email I invited. Confirm your email and you're in.</textarea>
+      <button class="btn sm" id="invcopy" style="align-self:flex-start">📋 Copy message</button></div>
     <div class="section-title">Coaches & accounts</div>
     <div class="card" style="padding:0;overflow-x:auto"><table class="list"><tr><th>Name</th><th>Email</th><th>Role</th><th>Last seen</th></tr>
       ${users.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role)).map(u => `<tr><td>${esc(u.name || '')}</td><td>${esc(u.email)}</td>
@@ -651,6 +685,8 @@ async function viewAdmin() {
       <div class="card stack"><b>Drill library</b><div class="small muted">Loads last season's full drill list into the shared library. Drills already there are skipped.</div><button class="btn" id="seedD">Load drill library</button></div>
       <div class="card stack"><b>Check permissions</b><div class="small muted">Runs real read and write checks against Firebase as you. Sign in as each test account and run it to confirm each role.</div><a class="btn" href="#/check">Run access check</a></div>
     </div>`;
+  $$('[data-approve]').forEach(b => b.onclick = async () => { try { await store.setUser(b.dataset.approve, { role: b.dataset.r }); toast(`Approved as ${ROLE_LABEL[b.dataset.r]}`, 'success'); viewAdmin(); } catch (e) { toast(e.code || e.message, 'error'); } });
+  $('#invcopy').onclick = async () => { const t = $('#invmsg').value; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into a text or email.', 'success'); } catch { $('#invmsg').select(); } };
   $$('[data-uid]').forEach(s => s.onchange = async () => { try { await store.setUser(s.dataset.uid, { role: s.value }); toast('Role updated', 'success'); } catch (e) { toast(e.code || e.message, 'error'); } });
   $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
   $$('[data-delsite]').forEach(b => b.onclick = async () => { if (await confirmBox('Remove building?', 'Past practice records keep the building name.', 'Remove')) { await store.deleteSite(b.dataset.delsite); viewAdmin(); } });
