@@ -117,7 +117,7 @@ async function showPrestart() {
     <div class="tiny">Ready to run</div>
     <h1 style="font-size:clamp(28px,5vw,56px);font-weight:900;font-style:italic;text-transform:uppercase">${esc(S.practice.title)}</h1>
     <div class="muted">${Math.round(total / 60)} min · ${S.practice.blocks.length} blocks · ends ~${new Date(Date.now() + (total + st.leadIn) * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
-    ${S.sites?.length ? `<label class="field" style="min-width:260px"><span class="tiny">Where is this practice?</span><select class="input" id="l-site">${S.sites.map(x => `<option value="${x.id}" ${x.id === (S.user.prefs?.site || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+    ${S.sites?.length ? `<label class="field sitepick" style="min-width:260px"><span class="tiny">Where is this practice?</span><select class="input" id="l-site">${S.sites.map(x => `<option value="${x.id}" ${x.id === (S.user.prefs?.site || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
     <button class="goalcard ${goalIsToday(S.practice) ? 'ok' : 'need'}" data-act="pgoal" id="l-goal" style="max-width:560px">${goalIsToday(S.practice) ? `<span class="tiny">🎯 Today's goal</span><span class="gt">${esc(goalText(S.practice.goal))}</span>` : `<span class="tiny">🎯 Set today's practice goal (optional)</span><span class="gt">${S.practice.goal?.what ? 'Last goal: ' + esc(goalText(S.practice.goal)) : 'Tap to set it'}</span>`}</button>
     <button class="go" data-act="start">Start</button>
     <div class="small" id="l-voice" style="color:#93c5fd"></div>

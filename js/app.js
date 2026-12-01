@@ -38,6 +38,7 @@ window.addEventListener('beforeunload', () => { flushSave(); });
 
 // ---- Router ----------------------------------------------------------
 async function route() {
+  if (user) { applyModes(); if (!sitesCache) store.listSites().then(x => { sitesCache = x; applyModes(); }).catch(() => {}); }
   document.querySelectorAll('.fsview, .namekey').forEach(x => x.remove()); document.body.classList.remove('printing-key');
   if (!booted) { app.innerHTML = `<div class="login"><div class="muted">Loading…</div></div>`; return; }
   await flushSave();
@@ -104,6 +105,8 @@ function userMenu() {
   modal({ title: user.name || user.email, body: `<div class="stack">
     <div class="muted small">${esc(user.email)} · <span class="badge ${user.role === 'owner' || user.role === 'admin' ? 'gold' : ''}">${ROLE_LABEL[user.role]}</span></div>
     <label class="field" id="mysite-wrap"><span class="tiny">My building</span><select class="input" id="mysite"><option value="">Loading…</option></select></label>
+    <label class="row small" style="gap:8px" id="multi-wrap"><input type="checkbox" id="multisite" ${user.prefs?.multiSite ? 'checked' : ''}> I coach at more than one building</label>
+    ${can(user, 'edit') ? `<div class="toggle ${isSimple() ? 'on' : ''}" id="simpletog"><div><b>Simple mode</b><div class="small muted">Hides advanced options behind “More options”</div></div><div class="sw"></div></div>` : ''}
     <button class="btn lg" style="width:100%" data-act="sound">🔊 Sound & voice settings (this device)</button>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><a class="btn" href="#/room">📺 Room TV</a><a class="btn" href="#/now">● Live, all buildings</a>${can(user, 'admin') ? '<a class="btn" href="#/admin">⚙ Admin</a>' : ''}</div>
     ${installed() ? '' : '<button class="btn lg primary" style="width:100%" data-act="install">⬇ Install as an app</button>'}
@@ -121,11 +124,15 @@ function userMenu() {
       if (el.tagName === 'A') close();
     } });
   $$('.overlay a').forEach(a => a.addEventListener('click', () => $('.overlay')?.remove()));
+  const ms = $('#multisite'); if (ms) ms.onchange = () => store.setMyPrefs({ multiSite: ms.checked }).then(() => { applyModes(); toast(ms.checked ? 'Building choices will show' : 'Building choices hidden; using your building', 'success'); }).catch(e => toast(e.code || e.message, 'error'));
+  const st = $('#simpletog'); if (st) st.onclick = () => { const on = !st.classList.contains('on'); st.classList.toggle('on', on);
+    store.setMyPrefs({ mode: on ? 'simple' : 'full' }).then(() => { applyModes(); toast(on ? 'Simple mode on' : 'Full mode: all options showing', 'success'); }).catch(e => toast(e.code || e.message, 'error')); };
   store.listSites().then(sites => {
-    const sel = $('#mysite'); if (!sel) return;
+    sitesCache = sites; const sel = $('#mysite'); if (!sel) return;
+    if (sites.length <= 1) $('#multi-wrap')?.remove();
     if (!sites.length) { $('#mysite-wrap').innerHTML = `<div class="small muted">${can(user, 'admin') ? 'Add your buildings under Admin → Buildings.' : ''}</div>`; return; }
     sel.innerHTML = `<option value="">Not set</option>` + sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-    sel.onchange = () => store.setMyPrefs({ site: sel.value }).then(() => toast('Saved', 'success')).catch(e => toast(e.code || e.message, 'error'));
+    sel.onchange = () => store.setMyPrefs({ site: sel.value }).then(() => { applyModes(); toast('Saved', 'success'); }).catch(e => toast(e.code || e.message, 'error'));
   }).catch(() => {});
 }
 
@@ -428,14 +435,25 @@ async function viewToday() {
   if (!can(user, 'edit')) { location.hash = '#/'; return; }
   const main = $('main'); main.innerHTML = '<div class="muted">Loading…</div>';
   const site = user.prefs?.site || 'all';
-  const [ps, ci, sites, waitingN] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => []),
-    can(user, 'admin') ? store.listUsers().then(us => us.filter(u => u.role === 'pending').length).catch(() => 0) : 0]);
+  const [ps, ci, sites, waitingN, runs] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => []),
+    can(user, 'admin') ? store.listUsers().then(us => us.filter(u => u.role === 'pending').length).catch(() => 0) : 0,
+    store.listRuns().catch(() => [])]);
   ps.forEach(p => { cache[p.id] = p; });
   const t = today();
   const todays = ps.filter(p => p.date === t && !p.canceled && p.ownerUid === user.uid);
   let pick = todays.find(p => p.id === sessionStorage.getItem('today-pick')) || todays[0] || null;
   const live = liveRuns.find(r => pick && r.practiceId === pick.id);
   const here = ci ? ci.total - ci.absent : 0;
+  // One-tap repeats: my last practice, and what I ran on this weekday last week.
+  const dstr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const weekAgo = dstr(new Date(Date.now() - 7 * 864e5));
+  const myRuns = runs.filter(r => r.coachUid === user.uid && r.date && r.date < t && (r.practice?.blocks || []).length).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  const lastRun = myRuns[0], weekRun = myRuns.find(r => r.date === weekAgo);
+  const dayName = (ds) => new Date(ds + 'T12:00').toLocaleDateString([], { weekday: 'long' });
+  const repeats = [];
+  if (lastRun) repeats.push({ r: lastRun, label: `↻ Repeat ${lastRun.date === dstr(new Date(Date.now() - 864e5)) ? 'yesterday' : dayName(lastRun.date)}'s` });
+  if (weekRun && weekRun !== lastRun) repeats.push({ r: weekRun, label: `↻ Same as last ${dayName(weekRun.date)}` });
+
   const step = (n, title, done, body) => `<div class="tstep ${done ? 'done' : ''}"><div class="tn">${done ? '✓' : n}</div><div class="grow" style="min-width:0"><b>${title}</b>${body}</div></div>`;
   const otherLive = liveRuns.filter(r => r !== live);
   main.innerHTML = `<div class="today-h"><div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}${sites.find(x => x.id === site) ? ' · ' + esc(sites.find(x => x.id === site).name) : ''}</div>
@@ -452,7 +470,8 @@ async function viewToday() {
           ${todays.length > 1 ? `<select class="input input-sm" id="tpick" style="margin-bottom:8px">${todays.map(p => `<option value="${p.id}" ${p.id === pick.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select>` : ''}
           <button class="tgoal ${goalIsToday(pick) ? 'ok' : ''}" data-act="tgoal">🎯 ${goalIsToday(pick) ? esc(goalText(pick.goal)) : 'Add a practice goal <span class="muted">(optional)</span>'}</button>
           <div class="row wrap" style="gap:6px;margin-top:8px"><a class="btn sm" href="#/edit/${pick.id}">✎ Edit</a><button class="btn sm ghost" data-act="tchoose">Use a different one</button></div>`
-        : `<div class="small muted" style="margin:4px 0 10px">Use one you've run before, build one, or just say what you want.</div>
+        : `${repeats.map((x, i) => `<button class="repeat" data-act="repeat" data-i="${i}"><span class="grow"><b>${x.label}</b><small>${esc(x.r.practiceTitle || x.r.practice.title)} · ${Math.round(practiceDuration(x.r.practice) / 60)} min</small></span><span class="dr-plus">›</span></button>`).join('')}
+          <div class="small muted" style="margin:${repeats.length ? '10px' : '4px'} 0 10px">${repeats.length ? 'Or use' : 'Use'} one you've run before, build one, or just say what you want.</div>
           <div class="pickopts"><button class="q3" data-act="tchoose"><span class="q3-ic" style="--c:#22c55e">▤</span><span>Saved practice</span></button><a class="q3" href="#/new/blank"><span class="q3-ic" style="--c:#3b82f6">＋</span><span>Build new</span></a><button class="q3" data-dictate><span class="q3-ic" style="--c:#a78bfa">🎤</span><span>Say it</span></button></div>`)}
       ${step(3, 'Start practice', !!live,
         `<div style="margin-top:10px">${live ? `<a class="btn gold xl" href="#/live/${live.id}" style="width:100%">Open live practice</a>`
@@ -470,6 +489,13 @@ async function viewToday() {
       if (canEditPractice(user, p)) await store.savePractice(p); else { const c = { ...p }; delete c.id; c.ownerUid = null; c.ownerName = null; await store.savePractice(c); sessionStorage.setItem('today-pick', c.id); }
       publishTeamGoal(goal, user.prefs?.site); viewToday();
     });
+    if (a.dataset.act === 'repeat') {
+      const r = repeats[+a.dataset.i].r;
+      const src = (r.practiceId && await store.getPractice(r.practiceId).catch(() => null)) || { title: r.practice.title, blocks: r.practice.blocks, startTime: r.practice.startTime || '', notes: r.practice.notes || '', levels: r.levels || [] };
+      const c = JSON.parse(JSON.stringify(src)); delete c.id; delete c.createdAt; delete c.canceled; delete c.goal;
+      Object.assign(c, { date: t, ownerUid: null, ownerName: null, visibility: src.visibility || 'team', coEdit: false });
+      await store.savePractice(c); sessionStorage.setItem('today-pick', c.id); toast(`"${c.title}" is today's practice`, 'success'); viewToday(); return;
+    }
     if (a.dataset.act === 'tchoose') {
       const saved = ps.filter(p => !p.canceled && (p.blocks || []).length && p.date !== t);
       let q = '';
@@ -688,8 +714,8 @@ async function viewAdmin() {
   $$('[data-approve]').forEach(b => b.onclick = async () => { try { await store.setUser(b.dataset.approve, { role: b.dataset.r }); toast(`Approved as ${ROLE_LABEL[b.dataset.r]}`, 'success'); viewAdmin(); } catch (e) { toast(e.code || e.message, 'error'); } });
   $('#invcopy').onclick = async () => { const t = $('#invmsg').value; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into a text or email.', 'success'); } catch { $('#invmsg').select(); } };
   $$('[data-uid]').forEach(s => s.onchange = async () => { try { await store.setUser(s.dataset.uid, { role: s.value }); toast('Role updated', 'success'); } catch (e) { toast(e.code || e.message, 'error'); } });
-  $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
-  $$('[data-delsite]').forEach(b => b.onclick = async () => { if (await confirmBox('Remove building?', 'Past practice records keep the building name.', 'Remove')) { await store.deleteSite(b.dataset.delsite); viewAdmin(); } });
+  $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); sitesCache = null; viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
+  $$('[data-delsite]').forEach(b => b.onclick = async () => { if (await confirmBox('Remove building?', 'Past practice records keep the building name.', 'Remove')) { await store.deleteSite(b.dataset.delsite); sitesCache = null; viewAdmin(); } });
   $('#inv').onsubmit = async (e) => { e.preventDefault(); try { await store.saveInvite($('#ie').value, $('#ir').value); toast('Invite added', 'success'); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
   $$('[data-delinv]').forEach(b => b.onclick = async () => { await store.deleteInvite(b.dataset.delinv); viewAdmin(); });
   $('#seedU').onclick = async () => { $('#seedU').disabled = true; $('#seedOut').textContent = 'Working…'; try { $('#seedOut').textContent = (await store.seedTestAccounts()).join('\n'); } catch (e) { $('#seedOut').textContent = e.message; } $('#seedU').disabled = false; };
@@ -706,6 +732,22 @@ async function viewCheck() {
   };
 }
 
+// ---- Simple mode + one-building coaches -----------------------------------------
+var sitesCache = null;
+// Simple mode folds advanced options behind "More options". Coaches start in Simple, admins in Full.
+function isSimple() { return !!user && (user.prefs?.mode ? user.prefs.mode === 'simple' : !can(user, 'admin')); }
+// A coach with a home building who doesn't work at others never sees building choices.
+function oneSite() { return !sitesCache || sitesCache.length <= 1 || !!(user?.prefs?.site && sitesCache.some(x => x.id === user.prefs.site) && !user.prefs?.multiSite); }
+function applyModes() {
+  document.body.classList.toggle('simple', !!isSimple());
+  document.body.classList.toggle('onesite', !!oneSite());
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-moreopt]'); if (!b) return;
+  const box = b.parentElement; const open = !b.classList.contains('on');
+  box.querySelectorAll(':scope > .adv, :scope .adv').forEach(x => x.classList.toggle('open', open));
+  b.classList.toggle('on', open); b.textContent = open ? '⚙ Fewer options' : '⚙ More options';
+});
 let queuedT = 0;
 window.addEventListener('save-queued', () => { if (Date.now() - queuedT > 20000) { queuedT = Date.now(); toast('Weak signal: saved on this phone. It will finish when the phone reconnects.', 'info'); } });
 window.addEventListener('save-failed', (e) => toast(`A save didn't go through (${e.detail.col}: ${e.detail.message}). Please redo it.`, 'error'));

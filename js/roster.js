@@ -53,7 +53,7 @@ export async function viewRoster(main, user) {
   const [{ athletes, sites }, weights] = await Promise.all([load(), loadWeights()]);
   const coach = can(user, 'edit');
   const last = {}; weights.forEach(w => { if (typeof w.weight === 'number' && (!last[w.athleteId] || w.date > last[w.athleteId].date)) last[w.athleteId] = w; });
-  if (rFilter.site === '' && user.prefs?.site && sites.some(s => s.id === user.prefs.site)) rFilter.site = user.prefs.site;
+  if ((rFilter.site === '' || document.body.classList.contains('onesite')) && user.prefs?.site && sites.some(s => s.id === user.prefs.site)) rFilter.site = user.prefs.site;
   const draw = () => {
     const q = rFilter.q.toLowerCase();
     const list = sortGirls(athletes.filter(a => (rFilter.showInactive || a.active !== false) && (!rFilter.site || rFilter.site === 'all' || a.site === rFilter.site)
@@ -83,7 +83,7 @@ export async function viewRoster(main, user) {
       ${coach ? '<button class="btn primary" id="addA">＋ Add</button>' : ''}
     </div>
     <div class="row wrap" style="gap:8px;margin-bottom:12px">
-      ${sites.length ? `<select class="input input-sm" id="rs"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${rFilter.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+      ${sites.length ? `<select class="input input-sm sitepick" id="rs"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${rFilter.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
       ${sortSelect()}
       <label class="small muted row" style="gap:6px"><input type="checkbox" id="ri" ${rFilter.showInactive ? 'checked' : ''}> Show inactive</label>
     </div><div class="plist" id="rl"></div>`;
@@ -113,7 +113,7 @@ function athleteForm(a, sites, user) {
       <label class="field"><span class="tiny">Grade</span><select class="input" id="ag"><option value=""></option>${GRADES.map(g => `<option ${a?.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
       <label class="field"><span class="tiny">Weight class</span><input class="input" id="aw" value="${esc(a?.weightClass || '')}" inputmode="numeric" placeholder="e.g. 120"></label>
       <label class="field"><span class="tiny">Level</span><select class="input" id="av"><option value=""></option>${LEVELS.map(l => `<option ${a?.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      ${sites.length ? `<label class="field"><span class="tiny">Building</span><select class="input" id="as"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${sites.length ? `<label class="field sitepick"><span class="tiny">Building</span><select class="input" id="as"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     </div>
     <label class="field"><span class="tiny">Mid-season goal</span><input class="input" id="agm" value="${esc(a?.goalMid || '')}" placeholder="e.g. Escape from bottom in under 30 seconds by the holiday tournament"></label>
     <label class="field"><span class="tiny">Season (long-term) goal</span><input class="input" id="agl" value="${esc(a?.goalLong || '')}" placeholder="e.g. Qualify for sectionals at 120"></label></div>`;
@@ -178,7 +178,7 @@ function pasteList(sites, user, done) {
       <textarea class="input" id="pl" rows="7" placeholder="Kenzie Smith 10&#10;Ava Jones 9&#10;Lopez, Maria 11"></textarea>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
         <label class="field"><span class="tiny">Level for everyone</span><select class="input" id="plv"><option value=""></option>${LEVELS.map(l => `<option>${l}</option>`).join('')}</select></label>
-        ${sites.length ? `<label class="field"><span class="tiny">Building for everyone</span><select class="input" id="pls"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+        ${sites.length ? `<label class="field sitepick"><span class="tiny">Building for everyone</span><select class="input" id="pls"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       </div><div id="pp"></div></div>`,
     footer: `<button class="btn" data-act="close">Cancel</button><button class="btn primary lg" data-act="save">Add wrestlers</button>`,
     onAction: async (act, el, w, close) => {
@@ -242,6 +242,7 @@ export async function viewWeighIn(main, user) {
   const [{ athletes, sites }, recs] = await Promise.all([load(), loadWeights()]);
   wDate ||= today();
   if (wSite === null) wSite = sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all';
+  if (document.body.classList.contains('onesite') && sites.some(s => s.id === user.prefs?.site)) wSite = user.prefs.site; // picker hidden: always her building
   let tg = await teamGoals(wSite), q = '';
   const list = () => athletes.filter(a => a.active !== false && (wSite === 'all' || !sites.length || a.site === wSite));
   const recOf = (id, date = wDate) => recs.find(w => w.athleteId === id && w.date === date);
@@ -329,7 +330,7 @@ export async function viewWeighIn(main, user) {
       <button class="btn" data-act="voice" title="Say names and weights">🎤</button>
       <button class="btn primary" data-act="newgirl">＋ New girl</button>
     </div>
-    ${sites.length ? `<select class="input input-sm" id="wst" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+    ${sites.length ? `<select class="input input-sm sitepick" id="wst" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
     <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">Tap her name and enter her weight. Anyone not checked in is absent.</div>${sortSelect()}</div>
     <div class="kgrid" id="wwait"></div>
     <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to fix weight or add a goal</span></div><div class="plist" id="win"></div>
@@ -670,7 +671,7 @@ export async function viewLineup(main, user) {
   main.innerHTML = `<div class="page-head"><div><h1>Photo caption</h1><div class="muted small">Names in order, spelled from the roster</div></div><a class="btn ghost sm" href="#/roster">← Roster</a></div>
     <div class="row wrap" style="gap:8px;margin-bottom:12px">
       <label class="field"><span class="tiny">Rows</span><select class="input" id="lrc" style="width:auto">${[1, 2, 3, 4, 5].map(n => `<option ${L.rowsCount === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      ${sites.length ? `<label class="field"><span class="tiny">Building</span><select class="input" id="lst" style="width:auto"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${L.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${sites.length ? `<label class="field sitepick"><span class="tiny">Building</span><select class="input" id="lst" style="width:auto"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${L.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       <label class="small row" style="gap:6px;align-self:flex-end;padding-bottom:12px"><input type="checkbox" id="lnp" ${L.notPictured ? 'checked' : ''}> List "Not pictured"</label>
       <button class="btn ghost sm" id="lclr" style="align-self:flex-end;margin-bottom:8px">Start over</button>
     </div>
@@ -892,7 +893,7 @@ export async function viewSizes(main, user) {
       : '<div class="empty">No active wrestlers yet.</div>';
   };
   main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under her weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
-    ${sites.length ? `<select class="input input-sm" id="szs" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    ${sites.length ? `<select class="input input-sm sitepick" id="szs" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
     <div class="card stack" id="szt" style="margin-bottom:12px"></div>
     <div style="margin-bottom:8px">${sortSelect()}</div>
     <div id="szl"></div>`;
@@ -1072,7 +1073,7 @@ export async function viewMeets(main, user, id) {
   if (!id) {
     main.innerHTML = `<div class="page-head"><div><h1>Meets</h1><div class="muted small">Each girl sets a goal before and reflects after</div></div><a class="btn ghost sm" href="#/roster">← Roster</a></div>
       <form id="mf" class="card row wrap" style="gap:8px;margin-bottom:12px"><input class="input" id="mn" placeholder="Meet name (e.g. Merrill Invite)" style="max-width:260px" required><input type="date" class="input" id="md" value="${today()}" style="width:auto">
-        ${sites.length ? `<select class="input" id="ms" style="width:auto">${sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn primary">＋ Add meet</button></form>
+        ${sites.length ? `<select class="input sitepick" id="ms" style="width:auto">${sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn primary">＋ Add meet</button></form>
       <div class="plist">${meets.map(m => `<a class="prow" href="#/meets/${m.id}" style="text-decoration:none;color:inherit"><div class="grow"><div class="pr-t">${esc(m.name)}</div><div class="pr-s">${m.date ? fmtDate(m.date) : ''}${siteName(sites, m.site) ? ' · ' + esc(siteName(sites, m.site)) : ''}</div></div><span class="muted">›</span></a>`).join('') || '<div class="empty">No meets yet.</div>'}</div>`;
     $('#mf').onsubmit = async (e) => { e.preventDefault(); try { const nid = await store.put('meets', null, { name: $('#mn').value.trim(), date: $('#md').value, site: $('#ms')?.value || '' }); location.hash = `#/meets/${nid}`; } catch (err) { toast(err.code || err.message, 'error'); } };
     return;

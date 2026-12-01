@@ -93,12 +93,12 @@ function drawDetails() {
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
       <label class="field"><span class="tiny">Date</span><input type="date" class="input" data-pf="date" value="${esc(P.date || '')}"></label>
       <label class="field"><span class="tiny">Start</span><input type="time" class="input" data-pf="startTime" value="${esc(P.startTime || '')}"></label>
-      <label class="field"><span class="tiny">Must end by</span><input type="time" class="input" data-pf="endTime" value="${esc(P.endTime || '')}"></label>
+      <label class="field adv"><span class="tiny">Must end by</span><input type="time" class="input" data-pf="endTime" value="${esc(P.endTime || '')}"></label>
     </div>
     <label class="field"><span class="tiny">Focus of the day</span><input class="input" data-pf="notes" value="${esc(P.notes || '')}" placeholder="e.g. Finish on the single"></label>
-    <div><div class="tiny" style="margin-bottom:6px">Levels</div><div class="row wrap" style="gap:6px">${LEVELS.map(l => `<button class="chip ${(P.levels || []).includes(l) ? 'on' : ''}" data-act="level" data-level="${l}">${l}</button>`).join('')}</div></div>
+    <button type="button" class="btn ghost sm moreopt" data-moreopt>⚙ More options</button><div class="adv stack"><div><div class="tiny" style="margin-bottom:6px">Levels</div><div class="row wrap" style="gap:6px">${LEVELS.map(l => `<button class="chip ${(P.levels || []).includes(l) ? 'on' : ''}" data-act="level" data-level="${l}">${l}</button>`).join('')}</div></div>
     <div><div class="tiny" style="margin-bottom:6px">Who can see it</div><div class="seg" style="display:flex;flex-wrap:wrap">${[['team', 'Coaches'], ['athletes', '+ Athletes'], ['public', 'Anyone with link']].map(([v, l]) => `<button class="${(P.visibility || 'team') === v ? 'on' : ''}" data-act="vis" data-v="${v}">${l}</button>`).join('')}</div></div>
-    <div class="toggle ${P.coEdit ? 'on' : ''}" data-act="coedit"><div><b>Any coach can edit</b><div class="small muted">Otherwise only you and admins can change it</div></div><div class="sw"></div></div>
+    <div class="toggle ${P.coEdit ? 'on' : ''}" data-act="coedit"><div><b>Any coach can edit</b><div class="small muted">Otherwise only you and admins can change it</div></div><div class="sw"></div></div></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
       <button class="btn" data-act="print">🖨 Print</button><button class="btn" data-act="share">🔗 Share</button>
       <button class="btn" data-act="dupP">⧉ Duplicate</button><button class="btn" data-act="rests">💧 Rest between all</button>
@@ -228,21 +228,22 @@ function editBody(b) {
     <div><div class="tiny">How long</div>${stepper('durationSec', b.durationSec)}</div>
     <label class="field"><span class="tiny">Name</span><input class="input" data-f="title" value="${esc(b.title)}"></label>
     <label class="field"><span class="tiny">What to show on the big screen</span><input class="input" data-f="description" value="${esc(b.description)}" placeholder="e.g. Elbow tie, underhooks"></label>
+    <button type="button" class="btn ghost sm moreopt" data-moreopt>⚙ More options</button><div class="adv stack">
     ${toggle('switchAtHalf', b.switchAtHalf, 'Call "Switch!" at halfway', 'For partner or top/bottom swaps')}
     ${toggle('holdAtEnd', b.holdAtEnd, 'Coach-paced', 'Clock waits at 0:00 until you tap Next')}
     ${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}
-    <details><summary class="small muted">More options</summary><div class="stack" style="margin-top:10px">
+    <details><summary class="small muted">Category, cues &amp; video</summary><div class="stack" style="margin-top:10px">
       <label class="field"><span class="tiny">Category</span>${catPick(b.category)}</label>
       <label class="field"><span class="tiny">Coaching cues (one per line)</span><textarea class="input" data-f="cues" rows="2">${esc((b.cues || []).join('\n'))}</textarea></label>
       <label class="field"><span class="tiny">Technique video link</span><input class="input" data-f="videoUrl" value="${esc(b.videoUrl || '')}"></label>
-      <button class="btn" data-act="tolib">☆ Save this to the drill library</button></div></details></div>`;
+      <button class="btn" data-act="tolib">☆ Save this to the drill library</button></div></details></div></div>`;
   if (b.type === 'personal') {
     const assigned = new Set(b.stations.flatMap(st => (st.athletes || []).map(a => a.id)));
     const left = rosterCache ? rosterCache.filter(a => a.active !== false && !assigned.has(a.id)).length : null;
     return `<div class="stack">
     <div class="small muted">Everyone works at the same time, each wrestler at her own station. The room screen shows every station with the names under it.</div>
     <div><div class="tiny">How long</div>${stepper('durationSec', b.durationSec)}</div>
-    ${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}
+    <button type="button" class="btn ghost sm moreopt" data-moreopt>⚙ More options</button><div class="adv">${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}</div>
     ${b.stations.map((st, si) => `<div class="pst" data-si="${si}">
       <div class="row" style="gap:6px"><button class="btn grow st-pick" data-act="pst-pick" style="justify-content:flex-start">${esc(st.title)}</button>${b.stations.length > 1 ? '<button class="btn ghost icon" data-act="pst-del" aria-label="Remove station">✕</button>' : ''}</div>
       <input class="input" data-pf2="description" value="${esc(st.description || '')}" placeholder="What she works on here (optional)" style="margin-top:6px">
@@ -269,8 +270,8 @@ function editBody(b) {
     </div>
     <div class="small muted">Total ${clock(blockDuration(b))}</div>
     <label class="field"><span class="tiny">Situation / description</span><input class="input" data-f="description" value="${esc(b.description)}" placeholder="e.g. Start in on a single"></label>
-    ${toggle('switchAtHalf', b.switchAtHalf, 'Call "Switch!" halfway through each go')}
-    ${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}</div>`;
+    <button type="button" class="btn ghost sm moreopt" data-moreopt>⚙ More options</button><div class="adv stack">${toggle('switchAtHalf', b.switchAtHalf, 'Call "Switch!" halfway through each go')}
+    ${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}</div></div>`;
   const n = b.stations.length;
   return `<div class="stack">
     <div class="seg" style="display:flex"><button class="${b.mode !== 'split' ? 'on' : ''}" data-act="mode" data-mode="rotate">🔄 Groups rotate</button><button class="${b.mode === 'split' ? 'on' : ''}" data-act="mode" data-mode="split">✂ Groups stay put</button></div>
@@ -279,7 +280,7 @@ function editBody(b) {
       ${b.mode === 'split' ? '' : `<div><div class="tiny">Time to rotate</div>${stepper('transitionSec', b.transitionSec || 0, 0)}</div>`}
     </div>
     <div class="small muted">${n} groups · total ${clock(blockDuration(b))}</div>
-    ${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}
+    <button type="button" class="btn ghost sm moreopt" data-moreopt>⚙ More options</button><div class="adv">${toggle('beep30', b.beep30, 'Beep every 30 seconds', 'A quick double beep every 30 seconds during this block')}</div>
     <div class="tiny">Stations (letter = the group that starts there)</div>
     ${b.stations.map((s, si) => `<div class="st" data-si="${si}"><b>${GROUP(si)}</b><button class="btn grow st-pick" data-act="st-pick" style="justify-content:flex-start">${esc(s.title)}</button>${n > 2 ? `<button class="btn ghost icon" data-act="st-del" aria-label="Remove">✕</button>` : ''}</div>`).join('')}
     ${n < 8 ? '<button class="btn" data-act="st-add">＋ Add a group / station</button>' : ''}

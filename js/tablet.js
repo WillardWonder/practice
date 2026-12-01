@@ -23,7 +23,7 @@ async function hash(pin) {
 export async function startTablet(sites, user) {
   const m = modal({ title: '📱 Tablet check-in', body: `<div class="stack">
       <div class="small muted">This device becomes a locked check-in station. Girls tap their name and type their weight; they can't open anything else. It stays this way until you enter your PIN.</div>
-      ${sites.length ? `<label class="field"><span class="tiny">Which building's girls?</span><select class="input" id="tsite"><option value="">Everyone</option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${sites.length ? `<label class="field sitepick"><span class="tiny">Which building's girls?</span><select class="input" id="tsite"><option value="">Everyone</option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       <label class="field"><span class="tiny">Pick a 4-digit PIN to unlock it later</span><input class="input kw" id="tpin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="letter-spacing:.4em"></label></div>`,
     footer: `<button class="btn" data-act="close">Cancel</button><button class="btn go lg" data-act="go">Lock it &amp; start</button>`,
     onAction: async (act, el, w, close) => {
