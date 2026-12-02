@@ -4,6 +4,7 @@ import { esc, $, $$, toast, modal, confirmBox, download } from './ui.js';
 import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
+import { listTeams, inTeam, teamsOf, withTeam, words, isGirl, genderFor, teamById, memberFields, MAIN } from './teams.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -15,7 +16,7 @@ export const getSize = (a, key) => { const v = key === 'Gear' ? (a.sizes?.Gear |
 // kinds = the sizes this team collects (team setup); defaults to all.
 const kindsOf = (kinds) => kinds ? SIZE_KINDS.filter(k => kinds.includes(k.key)) : SIZE_KINDS;
 export const needsSizes = (a, kinds) => kindsOf(kinds).some(k => !getSize(a, k.key));
-export const sizeRows = (a, kinds) => !kindsOf(kinds).length ? '' : `<div class="szdd" style="grid-template-columns:repeat(${kindsOf(kinds).length},1fr)">${kindsOf(kinds).map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint ? ` <small>${k.hint}</small>` : ''}</span>
+export const sizeRows = (a, kinds, girl = true) => !kindsOf(kinds).length ? '' : `<div class="szdd" style="grid-template-columns:repeat(${kindsOf(kinds).length},1fr)">${kindsOf(kinds).map(k => `<label class="szf ${getSize(a, k.key) ? '' : 'need'}"><span>${k.label}${k.hint && (girl || k.key !== 'Singlet') ? ` <small>${k.hint}</small>` : ''}</span>
   <select data-kind="${k.key}"><option value="">Pick size ▾</option>${SIZES.map(z => `<option ${getSize(a, k.key) === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>`).join('')}</div>`;
 export const bindSizeRows = (root) => { root.querySelectorAll('.szdd select').forEach(sl => sl.onchange = () => sl.parentElement.classList.toggle('need', !sl.value)); };
 export const readSizeRows = (root) => Object.fromEntries([...root.querySelectorAll('.szdd select')].map(sl => [sl.dataset.kind, sl.value]));
@@ -40,11 +41,14 @@ const sortAth = (a, b) => (a.last || '').localeCompare(b.last || '') || (a.first
 const fmtDate = (d) => new Date(d + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 
 async function load() {
-  const [athletes, sites] = await Promise.all([store.list('athletes').catch(e => { toast(e.code || e.message, 'error'); return []; }), store.listSites().catch(() => [])]);
+  const [athletes, sites] = await Promise.all([store.list('athletes').catch(e => { toast(e.code || e.message, 'error'); return []; }), listTeams().catch(() => [])]);
   return { athletes: athletes.sort(sortAth), sites };
 }
 async function loadWeights() { return can(store.user, 'edit') ? store.list('weighins').catch(() => []) : []; }
 const siteName = (sites, id) => sites.find(s => s.id === id)?.name || '';
+// "sites" below are teams. More than one team = show team choices (one automatic team = nothing to choose).
+const multi = (teams) => teams.length > 1;
+const teamNames = (teams, a) => teamsOf(a).map(id => siteName(teams, id)).filter(Boolean).join(', ');
 
 // ---- Roster ----------------------------------------------------------
 let rFilter = { q: '', site: '', showInactive: false };
@@ -70,11 +74,11 @@ export async function viewRoster(main, user) {
   await loadTeamConfigs(); const cfg = teamCfg(rFilter.site && rFilter.site !== 'all' ? rFilter.site : user.prefs?.site);
   const draw = () => {
     const q = rFilter.q.toLowerCase();
-    const list = sortGirls(athletes.filter(a => (rFilter.showInactive || a.active !== false) && (!rFilter.site || rFilter.site === 'all' || a.site === rFilter.site)
+    const list = sortGirls(athletes.filter(a => (rFilter.showInactive || a.active !== false) && inTeam(a, rFilter.site)
       && (!q || (full(a) + ' ' + (a.nick || '')).toLowerCase().includes(q))), a => last[a.id]?.weight ?? null);
     $('#rl').innerHTML = list.length ? list.map(a => `<button class="arow ${a.active === false ? 'off' : ''}" data-a="${a.id}">
         <span class="grow"><span class="an">${esc(a.last)}, ${esc(a.first)}${a.nick ? ` <span class="muted">(${esc(a.nick)})</span>` : ''}</span>
-        <span class="as">${[a.grade ? 'Gr ' + a.grade : '', a.weightClass ? a.weightClass + ' lb' : '', a.level, siteName(sites, a.site), a.active === false ? 'inactive' : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
+        <span class="as">${[a.grade ? 'Gr ' + a.grade : '', a.weightClass ? a.weightClass + ' lb' : '', a.level, multi(sites) ? teamNames(sites, a) : '', a.active === false ? 'inactive' : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
         ${coach && last[a.id] ? `<span class="aw">${last[a.id].weight}<small>${fmtDate(last[a.id].date)}</small></span>` : ''}</button>`).join('')
       : `<div class="empty">${athletes.length ? 'No one matches.' : coach ? 'No wrestlers yet. Tap <b>＋ Add</b> to paste the whole team at once.' : 'No roster yet.'}</div>`;
     $('#rcount').textContent = `${list.length} wrestler${list.length === 1 ? '' : 's'}`;
@@ -91,6 +95,7 @@ export async function viewRoster(main, user) {
       ${cfg.sizes ? '<a class="tool" href="#/sizes"><span>👕</span>Sizes</a>' : ''}
       ${cfg.teamGoals ? '<button class="tool" id="tgoals"><span>🎯</span>Team goals</button>' : ''}
       ${cfg.boys ? '<a class="tool" href="#/boys"><span>🤼</span>Boys team</a>' : ''}
+      <a class="tool" href="#/teams"><span>👥</span>Teams</a>
       <a class="tool" href="#/setup"><span>⚙</span>Team setup</a>
     </div>
     <div class="section-title" style="margin-top:22px">Wrestlers</div>` : ''}
@@ -99,7 +104,7 @@ export async function viewRoster(main, user) {
       ${coach ? '<button class="btn primary" id="addA">＋ Add</button>' : ''}
     </div>
     <div class="row wrap" style="gap:8px;margin-bottom:12px">
-      ${sites.length ? `<select class="input input-sm sitepick" id="rs"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${rFilter.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+      ${multi(sites) ? `<select class="input input-sm sitepick" id="rs"><option value="all">All teams</option>${sites.map(s => `<option value="${s.id}" ${rFilter.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
       ${sortSelect()}
       <label class="small muted row" style="gap:6px"><input type="checkbox" id="ri" ${rFilter.showInactive ? 'checked' : ''}> Show inactive</label>
     </div><div class="plist" id="rl"></div>`;
@@ -130,21 +135,30 @@ function athleteForm(a, sites, user) {
       <label class="field"><span class="tiny">Weight class</span><input class="input" id="aw" value="${esc(a?.weightClass || '')}" inputmode="numeric" placeholder="e.g. 120"></label>
       <label class="field"><span class="tiny">Level</span><select class="input" id="av"><option value=""></option>${LEVELS.map(l => `<option ${a?.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span class="tiny">Also on the boys team?</span><select class="input" id="aboys"><option value="">Not answered</option>${BOYS_OPTS.map(([k, l]) => `<option value="${k}" ${a?.boysTeam === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      ${sites.length ? `<label class="field sitepick"><span class="tiny">Building</span><select class="input" id="as"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      <label class="field"><span class="tiny">Wrestler</span><select class="input" id="agen"><option value="F" ${(a?.gender || genderFor(teamById(sites, site)) || 'F') === 'F' ? 'selected' : ''}>Girl</option><option value="M" ${(a?.gender || genderFor(teamById(sites, site))) === 'M' ? 'selected' : ''}>Boy</option></select></label>
+      ${multi(sites) ? `<div class="field" style="grid-column:1/-1"><span class="tiny">Teams</span><div class="tschk">${sites.map(t => `<label><input type="checkbox" data-team="${t.id}" ${(a ? teamsOf(a) : [site || sites[0].id]).includes(t.id) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')}</div></div>` : ''}
     </div>
     <label class="field"><span class="tiny">Mid-season goal</span><input class="input" id="agm" value="${esc(a?.goalMid || '')}" placeholder="e.g. Escape from bottom in under 30 seconds by the holiday tournament"></label>
     <label class="field"><span class="tiny">Season (long-term) goal</span><input class="input" id="agl" value="${esc(a?.goalLong || '')}" placeholder="e.g. Qualify for sectionals at 120"></label></div>`;
 }
-function readAthlete(w, base = {}) {
+function readAthlete(w, base = {}, teams = []) {
   const first = w.querySelector('#af').value.trim(), last = w.querySelector('#al').value.trim();
   if (!first || !last) { toast('First and last name, please', 'error'); return null; }
   return { ...base, first, last, nick: w.querySelector('#an').value.trim(), grade: w.querySelector('#ag').value, weightClass: w.querySelector('#aw').value.trim(), goalMid: w.querySelector('#agm').value.trim(), goalLong: w.querySelector('#agl').value.trim(), level: w.querySelector('#av').value,
-    site: w.querySelector('#as')?.value || base.site || '', active: base.active !== false, ...(w.querySelector('#aboys')?.value ? { boysTeam: w.querySelector('#aboys').value } : {}) };
+    ...teamFields(w, base, teams), gender: w.querySelector('#agen')?.value || base.gender || 'F', active: base.active !== false, ...(w.querySelector('#aboys')?.value ? { boysTeam: w.querySelector('#aboys').value } : {}) };
+}
+// Team checkboxes → her teams (+ her building, taken from her first team that has one).
+function teamFields(w, base, teams) {
+  const boxes = [...w.querySelectorAll('[data-team]')]; if (!boxes.length) return { site: base.site || '' };
+  const picked = boxes.filter(b => b.checked).map(b => b.dataset.team);
+  if (!picked.length) return { site: base.site || '' };
+  const bld = picked.map(id => teamById(teams, id)?.site).find(Boolean) || base.site || '';
+  return { teams: picked, site: bld };
 }
 
 function editAthlete(a, sites, weights, done) {
   const hist = a ? weights.filter(w => w.athleteId === a.id && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date)) : [];
-  const goals = a && teamCfg(a.site || store.user?.prefs?.site).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
+  const goals = a && teamCfg(teamsOf(a)[0]).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
   const absent = 0;
   modal({ title: a ? full(a) : 'Add wrestler', body: athleteForm(a, sites, store.user) + (a ? `
       ${goals.length ? `<div class="tiny" style="margin:16px 0 6px">Practice goals · ${goals.filter(g => g.met === true).length} of ${goals.filter(g => g.met !== undefined).length} hit</div>
@@ -157,7 +171,7 @@ function editAthlete(a, sites, weights, done) {
     footer: `${a ? `<button class="btn danger" data-act="toggle">${a.active === false ? 'Make active' : 'Mark inactive'}</button>` : ''}<span class="grow"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save">Save</button>`,
     onAction: async (act, el, w, close) => {
       try {
-        if (act === 'save') { const d = readAthlete(w, a ? { ...a } : {}); if (!d) return; const { id, ...data } = d; await store.put('athletes', a?.id, data); close(); toast('Saved', 'success'); done(); }
+        if (act === 'save') { const d = readAthlete(w, a ? { ...a } : {}, sites); if (!d) return; const { id, ...data } = d; await store.put('athletes', a?.id, data); close(); toast('Saved', 'success'); done(); }
         if (act === 'toggle') { const { id, ...data } = a; await store.put('athletes', a.id, { ...data, active: a.active === false }); close(); done(); }
         if (act === 'addw') w.querySelector('#addw').classList.toggle('hidden');
         if (act === 'savew') {
@@ -195,16 +209,16 @@ function pasteList(sites, user, done) {
       <textarea class="input" id="pl" rows="7" placeholder="Kenzie Smith 10&#10;Ava Jones 9&#10;Lopez, Maria 11"></textarea>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
         <label class="field"><span class="tiny">Level for everyone</span><select class="input" id="plv"><option value=""></option>${LEVELS.map(l => `<option>${l}</option>`).join('')}</select></label>
-        ${sites.length ? `<label class="field sitepick"><span class="tiny">Building for everyone</span><select class="input" id="pls"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+        ${multi(sites) ? `<label class="field sitepick"><span class="tiny">Team for everyone</span><select class="input" id="pls"><option value=""></option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       </div><div id="pp"></div></div>`,
     footer: `<button class="btn" data-act="close">Cancel</button><button class="btn primary lg" data-act="save">Add wrestlers</button>`,
     onAction: async (act, el, w, close) => {
       if (act !== 'save') return;
       const good = rows.filter(r => r.first && r.last);
       if (!good.length) return toast('Paste some names first', 'error');
-      const level = w.querySelector('#plv').value, site = w.querySelector('#pls')?.value || '';
+      const level = w.querySelector('#plv').value, mf = memberFields(sites, w.querySelector('#pls')?.value || user?.prefs?.site || sites[0]?.id);
       el.disabled = true;
-      try { for (const r of good) await store.put('athletes', null, { ...r, nick: '', level, site, active: true }); close(); toast(`Added ${good.length} wrestlers`, 'success'); done(); }
+      try { for (const r of good) await store.put('athletes', null, { ...r, nick: '', level, ...mf, active: true }); close(); toast(`Added ${good.length} wrestlers`, 'success'); done(); }
       catch (e) { el.disabled = false; toast(e.code || e.message, 'error'); }
     } });
   const ta = m.el.querySelector('#pl'), pp = m.el.querySelector('#pp');
@@ -217,7 +231,7 @@ function exportCsv(athletes, weights, sites) {
   const dates = [...new Set(W.map(w => w.date))].sort();
   const by = {}; W.forEach(w => { (by[w.athleteId] ||= {})[w.date] = w.weight; });
   const rows = [['last', 'first', 'goes_by', 'grade', 'level', 'building', 'active', ...dates]].concat(athletes.map(a =>
-    [a.last, a.first, a.nick || '', a.grade || '', a.level || '', siteName(sites, a.site), a.active === false ? 'no' : 'yes', ...dates.map(d => by[a.id]?.[d] ?? '')]));
+    [a.last, a.first, a.nick || '', a.grade || '', a.level || '', teamNames(sites, a), a.active === false ? 'no' : 'yes', ...dates.map(d => by[a.id]?.[d] ?? '')]));
   download(`roster-${today()}.csv`, rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 }
 
@@ -262,9 +276,10 @@ export async function viewWeighIn(main, user) {
   if (document.body.classList.contains('onesite') && sites.some(s => s.id === user.prefs?.site)) wSite = user.prefs.site; // picker hidden: always her building
   await loadTeamConfigs();
   let cfg = teamCfg(wSite);
+  const team = teamById(sites, wSite !== 'all' ? wSite : user.prefs?.site) || (sites.length === 1 ? sites[0] : null), W = words(team);
   const kinds = () => cfg.sizes ? cfg.sizeKinds : [];
   let tg = cfg.teamGoals || cfg.goals ? await teamGoals(wSite) : null, q = '';
-  const list = () => athletes.filter(a => a.active !== false && (wSite === 'all' || !sites.length || a.site === wSite));
+  const list = () => athletes.filter(a => a.active !== false && inTeam(a, wSite));
   const recOf = (id, date = wDate) => recs.find(w => w.athleteId === id && w.date === date);
   const isIn = (id) => isHere(recOf(id));
   const prevW = (id) => recs.filter(w => w.athleteId === id && w.date < wDate && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date))[0];
@@ -333,12 +348,12 @@ export async function viewWeighIn(main, user) {
     const pct = L.length ? Math.round(inn.length / L.length * 100) : 0;
     $('#wc').innerHTML = `<div class="ciprog"><i style="width:${pct}%"></i></div><b style="color:#86efac">${inn.length} here</b> <span class="muted">of ${L.length}</span>`;
     $('#wwait').innerHTML = waiting.filter(match).map(a => `<button class="kname" data-a="${a.id}" data-act="weigh"><b>${esc(a.first)}</b><span>${esc(a.last)}</span></button>`).join('')
-      || `<div class="small muted" style="grid-column:1/-1">${waiting.length ? 'No one matches.' : L.length ? '✓ Everyone is checked in.' : 'No girls on the roster yet. Tap ＋ New girl.'}</div>`;
+      || `<div class="small muted" style="grid-column:1/-1">${waiting.length ? 'No one matches.' : L.length ? '✓ Everyone is checked in.' : 'No one on the roster yet. Tap ＋ New girl.'}</div>`;
     $('#wint').classList.toggle('hidden', !inn.length);
     $('#win').innerHTML = inn.filter(match).map(a => { const r = recOf(a.id), p = prevW(a.id); const d = p && typeof r.weight === 'number' ? Math.round((r.weight - p.weight) * 10) / 10 : null;
       const extra = cfg.goals ? [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ') : '';
       return `<div class="wrow" data-a="${a.id}" data-act="weigh">
-        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${cfg.boys && a.boysTeam === 'yes' ? '<span class="boystag">🤼 Boys</span> ' : ''}${cfg.boys && !boysAnswered(a) ? '<span class="szmiss">🤼 boys?</span> ' : ''}${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${cfg.goals && flags(r) ? ' ' + flags(r) : ''}</div></div>
+        <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${cfg.boys && isGirl(a, team) && a.boysTeam === 'yes' ? '<span class="boystag">🤼 Boys</span> ' : ''}${cfg.boys && isGirl(a, team) && !boysAnswered(a) ? '<span class="szmiss">🤼 boys?</span> ' : ''}${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${cfg.goals && flags(r) ? ' ' + flags(r) : ''}</div></div>
         <span class="wlock">${typeof r.weight === 'number' ? r.weight : '✓'}</span></div>`; }).join('');
   };
   main.innerHTML = `<div class="page-head" style="margin-bottom:10px"><div style="flex:1"><h1>Check-in</h1>
@@ -348,12 +363,12 @@ export async function viewWeighIn(main, user) {
     <div class="row" style="gap:8px;margin-bottom:12px">
       <input class="input grow" id="wq" placeholder="🔍 Find a name…" autocomplete="off">
       <button class="btn ${cfg.weigh ? '' : 'hidden'}" data-act="voice" title="Say names and weights">🎤</button>
-      <button class="btn primary" data-act="newgirl">＋ New girl</button>
+      <button class="btn primary" data-act="newgirl">＋ ${W.New}</button>
     </div>
-    ${sites.length ? `<select class="input input-sm sitepick" id="wst" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
-    <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">${cfg.weigh ? 'Tap her name and enter her weight.' : 'Tap her name to check her in.'} Anyone not checked in is absent.</div>${sortSelect()}</div>
+    ${multi(sites) ? `<select class="input input-sm sitepick" id="wst" style="margin-bottom:10px"><option value="all">All teams</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
+    <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">${cfg.weigh ? 'Tap a name and enter the weight.' : 'Tap a name to check them in.'} Anyone not checked in is absent.</div>${sortSelect()}</div>
     <div class="kgrid" id="wwait"></div>
-    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to ${cfg.weigh ? 'fix her weight' : 'change'}${cfg.goals ? ' or add a goal' : ''}</span></div><div class="plist" id="win"></div>
+    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to ${cfg.weigh ? 'fix a weight' : 'change'}${cfg.goals ? ' or add a goal' : ''}</span></div><div class="plist" id="win"></div>
     <div class="row wrap" style="gap:8px;margin-top:22px"><a class="btn ghost sm" href="#/checkins">◷ Check-in history</a><button class="btn ghost sm" id="wcsv">⬇ Export this day</button><a class="btn go sm" href="#/" style="margin-left:auto">Done → Today</a></div>`;
   $('#wq').oninput = (e) => { q = e.target.value; draw(); };
   bindSort(main, draw);
@@ -369,7 +384,7 @@ export async function viewWeighIn(main, user) {
   const weighSheet = (a) => {
     const r = recOf(a.id), p = prevW(a.id);
     // No weigh-in for this team and nothing to ask: tapping her name checks her in.
-    if (!cfg.weigh && !isIn(a.id) && !(kinds().length && needsSizes(a, kinds())) && !(cfg.boys && !boysAnswered(a))) {
+    if (!cfg.weigh && !isIn(a.id) && !(kinds().length && needsSizes(a, kinds())) && !(cfg.boys && isGirl(a, team) && !boysAnswered(a))) {
       saveRec(a.id, { here: true }).then(() => { q = ''; $('#wq').value = ''; draw(); toast(`✓ ${a.first} checked in`, 'success'); }).catch(e => toast('Not saved: ' + (e.code || e.message), 'error'));
       return;
     }
@@ -377,8 +392,8 @@ export async function viewWeighIn(main, user) {
         ${cfg.weigh ? `<div class="tiny">Weight</div>
         <input class="input kw" id="ww" inputmode="decimal" enterkeyhint="done" value="${typeof r?.weight === 'number' ? r.weight : ''}" placeholder="—" autocomplete="off">
         <div class="small muted">${p ? `Last: ${p.weight} on ${fmtDate(p.date)}` : 'First weigh-in'}</div>` : ''}
-        ${sizeRows(a, kinds())}
-        ${cfg.boys ? boysRow(a) : ''}
+        ${sizeRows(a, kinds(), isGirl(a, team))}
+        ${cfg.boys && isGirl(a, team) ? boysRow(a) : ''}
         <button class="btn go xl" data-act="wsave" style="width:100%">${isIn(a.id) ? '✓ Save' : '✓ Check in'}</button>
         <button class="btn hidden" data-act="wphoto">📷 Check in + tap her face in the team photo</button>
         <button class="btn ghost ${cfg.goals ? '' : 'hidden'}" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
@@ -387,8 +402,8 @@ export async function viewWeighIn(main, user) {
         if (act === 'wabs') { try { await saveRec(a.id, { weight: undefined, here: undefined }); close(); draw(); } catch (e) { toast(e.code || e.message, 'error'); } return; }
         let n = null;
         if (cfg.weigh) { n = Math.round(parseFloat(w.querySelector('#ww').value) * 10) / 10;
-          if (!(n > 0 && n < 500)) { w.querySelector('#ww').focus(); return toast('Type her weight to check her in', 'error'); } }
-        try { await saveRec(a.id, cfg.weigh ? { weight: n, absent: undefined } : { here: true, absent: undefined }); await saveSizes(a, readSizeRows(w)); if (cfg.boys) await saveBoys(a, readBoysRow(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
+          if (!(n > 0 && n < 500)) { w.querySelector('#ww').focus(); return toast('Type the weight to check in', 'error'); } }
+        try { await saveRec(a.id, cfg.weigh ? { weight: n, absent: undefined } : { here: true, absent: undefined }); await saveSizes(a, readSizeRows(w)); if (cfg.boys && isGirl(a, team)) await saveBoys(a, readBoysRow(w)); } catch (e) { return toast('Not saved: ' + (e.code || e.message), 'error'); }
         close(); q = ''; $('#wq').value = ''; draw(); toast(cfg.weigh ? `${a.first} checked in at ${n}` : `✓ ${a.first} checked in`, 'success');
         if (act === 'wmore') openGoal(a);
         if (act === 'wphoto') { const r = await tagMePhoto(a, wSite); if (r === 'tagged') toast(`${a.first} tagged in the team photo`, 'success'); }
@@ -405,13 +420,13 @@ export async function viewWeighIn(main, user) {
   });
   // New girl: added to the roster AND checked in, in one step.
   const newGirl = () => {
-    const m = modal({ title: 'New girl', body: `<div class="stack">
+    const m = modal({ title: W.New, body: `<div class="stack">
         <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><label class="field"><span class="tiny">First name</span><input class="input" id="nf" autocapitalize="words" autocomplete="off"></label>
           <label class="field"><span class="tiny">Last name</span><input class="input" id="nl" autocapitalize="words" autocomplete="off"></label></div>
         <label class="field"><span class="tiny">Grade</span><select class="input" id="ng"><option value=""></option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
         ${cfg.weigh ? '<label class="field" style="text-align:center"><span class="tiny">Weight today</span><input class="input kw" id="nw" inputmode="decimal" placeholder="—"></label>' : ''}
-        ${sizeRows({}, kinds())}
-        ${cfg.boys ? boysRow({}) : ''}
+        ${sizeRows({}, kinds(), team?.gender !== 'boys')}
+        ${cfg.boys && team?.gender !== 'boys' ? boysRow({}) : ''}
         <div class="small muted">Ask her to spell her name. She's added to the roster and checked in.</div></div>`,
       footer: `<button class="btn" data-act="close">Cancel</button><button class="btn go lg" data-act="nsave">✓ Add &amp; check in</button>`,
       onAction: async (act, el, w, close) => {
@@ -420,12 +435,12 @@ export async function viewWeighIn(main, user) {
         const first = capw(w.querySelector('#nf').value), last = capw(w.querySelector('#nl').value), grade = w.querySelector('#ng').value;
         const n = cfg.weigh ? Math.round(parseFloat(w.querySelector('#nw').value) * 10) / 10 : null;
         if (!first || !last) return toast('First and last name, please', 'error');
-        if (cfg.weigh && !(n > 0 && n < 500)) return toast('Type her weight', 'error');
+        if (cfg.weigh && !(n > 0 && n < 500)) return toast('Type the weight', 'error');
         let a = athletes.find(x => x.first.toLowerCase() === first.toLowerCase() && x.last.toLowerCase() === last.toLowerCase());
         el.disabled = true;
         try {
           const sizes = Object.fromEntries(Object.entries(readSizeRows(w)).filter(([, v]) => v)); const boysTeam = cfg.boys ? readBoysRow(w) : '';
-          if (!a) { const site = wSite !== 'all' ? wSite : (user.prefs?.site || ''); const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site, active: true, sizes, ...(boysTeam ? { boysTeam } : {}) }); a = { id, first, last, grade, site, active: true, sizes, ...(boysTeam ? { boysTeam } : {}) }; athletes.push(a); athletes.sort(sortAth); }
+          if (!a) { const mf = memberFields(sites, wSite !== 'all' ? wSite : (user.prefs?.site || sites[0]?.id)); const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', ...mf, active: true, sizes, ...(boysTeam ? { boysTeam } : {}) }); a = { ...mf, id, first, last, grade, active: true, sizes, ...(boysTeam ? { boysTeam } : {}) }; athletes.push(a); athletes.sort(sortAth); }
           else { await saveSizes(a, sizes); await saveBoys(a, boysTeam); }
           await saveRec(a.id, cfg.weigh ? { weight: n, absent: undefined } : { here: true, absent: undefined });
           close(); draw(); toast(`${first} ${last} added and checked in${cfg.weigh ? ' at ' + n : ''}`, 'success');
@@ -529,7 +544,7 @@ function buildCaption(L, athletes, sites) {
   const names = ROW_NAMES(L.rowsCount);
   const parts = L.rows.map((r, i) => r.length ? `${names[i]}${L.rowsCount > 1 ? ', from left' : ''}: ${r.map(x => x.name).join(', ')}` : '').filter(Boolean);
   const placed = new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
-  const pool = athletes.filter(a => a.active !== false && (!L.site || L.site === 'all' || !sites.length || a.site === L.site));
+  const pool = athletes.filter(a => a.active !== false && inTeam(a, L.site));
   const missing = L.notPictured ? pool.filter(a => !placed.has(a.id)).map(full) : [];
   const mc = L.notPictured ? coachesMissing(L) : [];
   const np = [missing.join(', '), mc.length ? `${mc.length === 1 ? 'coach' : 'coaches'} ${andList(mc)}` : ''].filter(Boolean).join('; ');
@@ -683,7 +698,7 @@ export async function viewLineup(main, user) {
   L ||= { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all', notPictured: true, extras: [] };
   if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = TEAM_CAPTION; // old starting value → middle school
   L.coaches ||= [];
-  const pool = () => athletes.filter(a => a.active !== false && (L.site === 'all' || !sites.length || a.site === L.site));
+  const pool = () => athletes.filter(a => a.active !== false && inTeam(a, L.site));
   const placed = () => new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
   const caption = () => buildCaption(L, athletes, sites);
   L.tags ||= [];
@@ -709,7 +724,7 @@ export async function viewLineup(main, user) {
   main.innerHTML = `<div class="page-head"><div><h1>Photo caption</h1><div class="muted small">Names in order, spelled from the roster</div></div><a class="btn ghost sm" href="#/roster">← Roster</a></div>
     <div class="row wrap" style="gap:8px;margin-bottom:12px">
       <label class="field"><span class="tiny">Rows</span><select class="input" id="lrc" style="width:auto">${[1, 2, 3, 4, 5].map(n => `<option ${L.rowsCount === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      ${sites.length ? `<label class="field sitepick"><span class="tiny">Building</span><select class="input" id="lst" style="width:auto"><option value="all">All buildings</option>${sites.map(s => `<option value="${s.id}" ${L.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${multi(sites) ? `<label class="field sitepick"><span class="tiny">Team</span><select class="input" id="lst" style="width:auto"><option value="all">All teams</option>${sites.map(s => `<option value="${s.id}" ${L.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       <label class="small row" style="gap:6px;align-self:flex-end;padding-bottom:12px"><input type="checkbox" id="lnp" ${L.notPictured ? 'checked' : ''}> List "Not pictured"</label>
       <button class="btn ghost sm" id="lclr" style="align-self:flex-end;margin-bottom:8px">Start over</button>
     </div>
@@ -865,8 +880,8 @@ export async function viewLineup(main, user) {
           if (!last) return toast('First and last name, please', 'error');
           const dup = athletes.find(a => a.first.toLowerCase() === first.toLowerCase() && a.last.toLowerCase() === last.toLowerCase());
           let id = dup?.id;
-          if (!dup) { const site = L.site !== 'all' ? L.site : (user.prefs?.site || '');
-            try { id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site, active: true }); athletes.push({ id, first, last, grade, site, active: true }); athletes.sort(sortAth); }
+          if (!dup) { const mf = memberFields(sites, L.site !== 'all' ? L.site : (user.prefs?.site || sites[0]?.id));
+            try { id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', ...mf, active: true }); athletes.push({ id, first, last, grade, ...mf, active: true }); athletes.sort(sortAth); }
             catch (err) { return toast('Not saved to roster: ' + (err.code || err.message), 'error'); } }
           set(id, `${first} ${last}`); close(); toast(dup ? `${first} was already on the roster` : `Added ${first} ${last} to the roster`, 'success');
         }
@@ -901,8 +916,8 @@ export async function viewLineup(main, user) {
     const dup = athletes.find(a => a.first.toLowerCase() === n.first.toLowerCase() && a.last.toLowerCase() === n.last.toLowerCase());
     let id = dup?.id;
     if (!dup) {
-      const site = L.site !== 'all' ? L.site : (user.prefs?.site || '');
-      try { id = await store.put('athletes', null, { ...n, nick: '', level: '', site, active: true }); athletes.push({ id, ...n, site, active: true }); athletes.sort(sortAth); }
+      const mf = memberFields(sites, L.site !== 'all' ? L.site : (user.prefs?.site || sites[0]?.id));
+      try { id = await store.put('athletes', null, { ...n, nick: '', level: '', ...mf, active: true }); athletes.push({ id, ...n, ...mf, active: true }); athletes.sort(sortAth); }
       catch (err) { return toast('Not saved to roster: ' + (err.code || err.message), 'error'); }
     }
     if (!placed().has(id)) L.rows[L.cur].push({ id, name: `${n.first} ${n.last}` });
@@ -939,7 +954,7 @@ export async function viewSizes(main, user) {
   await loadTeamConfigs();
   const K = () => { const c = teamCfg(site); return kindsOf(c.sizeKinds?.length ? c.sizeKinds : null); };
   const cols = () => `grid-template-columns:1fr${' 64px'.repeat(K().length)}`;
-  const list = () => sortGirls(athletes.filter(a => a.active !== false && (site === 'all' || !sites.length || a.site === site)), a => last[a.id]?.weight ?? null);
+  const list = () => sortGirls(athletes.filter(a => a.active !== false && inTeam(a, site)), a => last[a.id]?.weight ?? null);
   const totals = () => K().map(k => { const c = {}; let miss = 0; list().forEach(a => { const v = getSize(a, k.key); if (v) c[v] = (c[v] || 0) + 1; else miss++; });
     return `<div class="szt"><b>${k.label}</b><span>${SIZES.filter(z => c[z]).map(z => `<span class="badge">${z} × ${c[z]}</span>`).join(' ') || '<span class="muted small">none yet</span>'}${miss ? ` <span class="small" style="color:#fde68a">${miss} missing</span>` : ''}</span></div>`; }).join('');
   const sel = (a, k) => `<select class="szsel ${getSize(a, k) ? '' : 'need'}" data-a="${a.id}" data-k="${k}"><option value="">—</option>${SIZES.map(z => `<option ${getSize(a, k) === z ? 'selected' : ''}>${z}</option>`).join('')}</select>`;
@@ -948,8 +963,8 @@ export async function viewSizes(main, user) {
     $('#szl').innerHTML = list().length ? `<div class="sztable"><div class="szh" style="${cols()}"><span>Name</span>${K().map(k => `<span>${k.label}</span>`).join('')}</div>${list().map(a => `<div class="szrow2" style="${cols()}"><span class="an">${esc(a.first)} ${esc(a.last)}${last[a.id] ? ` <small class="muted">${last[a.id].weight}</small>` : ''}</span>${K().map(k => sel(a, k.key)).join('')}</div>`).join('')}</div>`
       : '<div class="empty">No active wrestlers yet.</div>';
   };
-  main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under her weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
-    ${sites.length ? `<select class="input input-sm sitepick" id="szs" style="margin-bottom:10px"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+  main.innerHTML = `<div class="page-head"><div><h1>Sizes</h1><div class="muted small">Easiest at weigh-in: sizes are right under the weight. You can fix any here.</div></div><button class="btn sm" id="szcsv">⬇ Export</button></div>
+    ${multi(sites) ? `<select class="input input-sm sitepick" id="szs" style="margin-bottom:10px"><option value="all">All teams</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
     <div class="card stack" id="szt" style="margin-bottom:12px"></div>
     <div style="margin-bottom:8px">${sortSelect()}</div>
     <div id="szl"></div>`;
@@ -989,7 +1004,7 @@ export async function viewPaper(main, user) {
   pTeam ||= teams.some(t => t.id === user.prefs?.site) ? user.prefs.site : teams[0].id;
   const pid = `${pTeam}-2026-27`;
   const P = { ...Object.fromEntries(PFIELDS.map(f => [f[0], f[3]])), ...(profiles.find(x => x.id === pid) || {}) };
-  const roster = athletes.filter(a => a.active !== false && (!sites.length || a.site === pTeam));
+  const roster = athletes.filter(a => a.active !== false && inTeam(a, pTeam));
   const lineup = await loadLineup(pTeam);
   const text = () => {
     const out = [`${new Date().getFullYear()}-${String(new Date().getFullYear() + 1).slice(2)} Merrill Foto News Winter Sports Preview`, ''];
@@ -1112,7 +1127,7 @@ export async function viewCheckins(main, user, date) {
 // Summary of today's check-in (for the Today page)
 export async function checkinSummary(site) {
   const [{ athletes, sites }, recs] = await Promise.all([load(), loadWeights()]);
-  const L = athletes.filter(a => a.active !== false && (!site || site === 'all' || !sites.length || a.site === site));
+  const L = athletes.filter(a => a.active !== false && inTeam(a, site));
   const R = recs.filter(r => r.date === today());
   const of = (id) => R.find(r => r.athleteId === id);
   const here = L.filter(a => isHere(of(a.id))).length;
@@ -1130,14 +1145,14 @@ export async function viewMeets(main, user, id) {
   if (!id) {
     main.innerHTML = `<div class="page-head"><div><h1>Meets</h1><div class="muted small">Each girl sets a goal before and reflects after</div></div><a class="btn ghost sm" href="#/roster">← Roster</a></div>
       <form id="mf" class="card row wrap" style="gap:8px;margin-bottom:12px"><input class="input" id="mn" placeholder="Meet name (e.g. Merrill Invite)" style="max-width:260px" required><input type="date" class="input" id="md" value="${today()}" style="width:auto">
-        ${sites.length ? `<select class="input sitepick" id="ms" style="width:auto">${sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn primary">＋ Add meet</button></form>
+        ${multi(sites) ? `<select class="input sitepick" id="ms" style="width:auto">${sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}<button class="btn primary">＋ Add meet</button></form>
       <div class="plist">${meets.map(m => `<a class="prow" href="#/meets/${m.id}" style="text-decoration:none;color:inherit"><div class="grow"><div class="pr-t">${esc(m.name)}</div><div class="pr-s">${m.date ? fmtDate(m.date) : ''}${siteName(sites, m.site) ? ' · ' + esc(siteName(sites, m.site)) : ''}</div></div><span class="muted">›</span></a>`).join('') || '<div class="empty">No meets yet.</div>'}</div>`;
     $('#mf').onsubmit = async (e) => { e.preventDefault(); try { const nid = await store.put('meets', null, { name: $('#mn').value.trim(), date: $('#md').value, site: $('#ms')?.value || '' }); location.hash = `#/meets/${nid}`; } catch (err) { toast(err.code || err.message, 'error'); } };
     return;
   }
   const meet = meets.find(m => m.id === id); if (!meet) { main.innerHTML = '<div class="empty">Meet not found.</div>'; return; }
   const entries = (await store.list('meetentries').catch(() => [])).filter(e => e.meetId === id);
-  const roster = athletes.filter(a => a.active !== false && (!sites.length || !meet.site || a.site === meet.site));
+  const roster = athletes.filter(a => a.active !== false && inTeam(a, meet.site));
   await loadTeamConfigs(); const G = teamCfg(meet.site).goals; // team setup: goals/reflections on or off
   const entOf = (aid) => entries.find(e => e.athleteId === aid);
   const save = async (aid, patch) => { const cur = entOf(aid) || { meetId: id, athleteId: aid }; const { id: _i, updatedAt, by, ...rest } = cur; const next = { ...rest, ...patch, meetId: id, athleteId: aid };
@@ -1336,7 +1351,7 @@ export async function viewBoys(main, user) {
   const [{ athletes, sites }, weights] = await Promise.all([load(), loadWeights()]);
   const last = {}; weights.forEach(w => { if (typeof w.weight === 'number' && (!last[w.athleteId] || w.date > last[w.athleteId].date)) last[w.athleteId] = w; });
   let site = sites.some(x => x.id === user.prefs?.site) ? user.prefs.site : 'all';
-  const list = () => sortGirls(athletes.filter(a => a.active !== false && (site === 'all' || !sites.length || a.site === site)), a => last[a.id]?.weight ?? null);
+  const list = () => sortGirls(athletes.filter(a => a.active !== false && inTeam(a, site) && isGirl(a, teamById(sites, site))), a => last[a.id]?.weight ?? null);
   const groups = () => { const L = list(); return [['yes', '🤼 Also on the boys team', L.filter(a => a.boysTeam === 'yes')], ['maybe', 'Not sure yet', L.filter(a => a.boysTeam === 'maybe')], ['none', 'Hasn\'t answered', L.filter(a => !a.boysTeam)], ['no', 'Girls team only', L.filter(a => a.boysTeam === 'no')]]; };
   const row = (a) => `<div class="wrow" data-a="${a.id}"><div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${[a.grade ? 'Gr ' + esc(a.grade) : '', last[a.id] ? last[a.id].weight + ' lbs' : ''].filter(Boolean).join(' · ')}</div></div>
       <div class="seg">${BOYS_OPTS.map(([k, l]) => `<button data-set="${k}" class="${a.boysTeam === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
@@ -1347,7 +1362,7 @@ export async function viewBoys(main, user) {
   };
   main.innerHTML = `<div class="page-head"><div><h1>Boys team</h1><div class="small" id="bsum"></div></div><div class="row" style="gap:6px"><button class="btn sm" id="bcopy">📋 Copy list</button><button class="btn sm" id="bcsv">⬇ Export</button></div></div>
     <div class="small muted" style="margin-bottom:10px">Girls answer this at check-in until they say Yes or No. You can set it here too.</div>
-    <div class="row wrap" style="gap:8px;margin-bottom:6px">${sites.length ? `<select class="input input-sm sitepick" id="bs"><option value="all">All buildings</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}${sortSelect()}</div>
+    <div class="row wrap" style="gap:8px;margin-bottom:6px">${multi(sites) ? `<select class="input input-sm sitepick" id="bs"><option value="all">All teams</option>${sites.map(x => `<option value="${x.id}" ${site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}${sortSelect()}</div>
     <div id="bl"></div>`;
   bindSort(main, draw);
   $('#bs') && ($('#bs').onchange = (e) => { site = e.target.value; draw(); });

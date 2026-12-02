@@ -11,6 +11,7 @@ import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins
 import { TEAM_NAME, PROGRAM_NAME, MOTTO, OWNER_EMAIL, STAFF_EMAILS } from './config.js';
 import { viewTablet, startTablet, tabletOn } from './tablet.js';
 import { viewTeamSetup, loadTeamConfigs, teamCfg, isSetUp } from './team.js';
+import { listTeams, teamById, clearTeams } from './teams.js';
 
 const PRESET_VERSION = '3';
 const app = $('#app');
@@ -38,7 +39,7 @@ window.addEventListener('beforeunload', () => { flushSave(); });
 
 // ---- Router ----------------------------------------------------------
 async function route() {
-  if (user) { applyModes(); if (!sitesCache) store.listSites().then(x => { sitesCache = x; applyModes(); }).catch(() => {}); }
+  if (user) { applyModes(); if (!sitesCache) listTeams().then(x => { sitesCache = x; applyModes(); }).catch(() => {}); }
   document.querySelectorAll('.fsview, .namekey').forEach(x => x.remove()); document.body.classList.remove('printing-key');
   if (!booted) { app.innerHTML = `<div class="login"><div class="muted">Loading…</div></div>`; return; }
   await flushSave();
@@ -54,10 +55,10 @@ async function route() {
   if (name === 'tablet') return can(user, 'edit') ? (location.hash = '#/weighin') : (location.hash = '#/');
   if (name === '' && can(user, 'edit')) { shell('', ''); return viewToday(); }
   // Athletes only get Home, Practices and Live; the roster, weights and history are staff-only.
-  if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'boys', 'setup', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
+  if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'boys', 'teams', 'setup', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
   const views = {
     '': viewHome, practices: viewPractices, p: viewPractice, edit: viewEdit, new: viewNew, run: viewRun, live: viewLiveRun,
-    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
+    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, teams: () => { shell('roster', ''); import('./teamspage.js').then(m => m.viewTeams($('main'), user)); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
   };
   (views[name] || viewHome)(id);
 }
@@ -105,8 +106,8 @@ function liveBar() {
 function userMenu() {
   modal({ title: user.name || user.email, body: `<div class="stack">
     <div class="muted small">${esc(user.email)} · <span class="badge ${user.role === 'owner' || user.role === 'admin' ? 'gold' : ''}">${ROLE_LABEL[user.role]}</span></div>
-    <label class="field" id="mysite-wrap"><span class="tiny">My building</span><select class="input" id="mysite"><option value="">Loading…</option></select></label>
-    <label class="row small" style="gap:8px" id="multi-wrap"><input type="checkbox" id="multisite" ${user.prefs?.multiSite ? 'checked' : ''}> I coach at more than one building</label>
+    <label class="field" id="mysite-wrap"><span class="tiny">My team</span><select class="input" id="mysite"><option value="">Loading…</option></select></label>
+    <label class="row small" style="gap:8px" id="multi-wrap"><input type="checkbox" id="multisite" ${user.prefs?.multiSite ? 'checked' : ''}> I coach more than one team</label>
     ${can(user, 'edit') ? `<div class="toggle ${isSimple() ? 'on' : ''}" id="simpletog"><div><b>Simple mode</b><div class="small muted">Hides advanced options behind “More options”</div></div><div class="sw"></div></div>` : ''}
     <button class="btn lg" style="width:100%" data-act="sound">🔊 Sound & voice settings (this device)</button>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px"><a class="btn" href="#/room">📺 Room TV</a><a class="btn" href="#/now">● Live, all buildings</a>${can(user, 'admin') ? '<a class="btn" href="#/admin">⚙ Admin</a>' : ''}</div>
@@ -125,13 +126,12 @@ function userMenu() {
       if (el.tagName === 'A') close();
     } });
   $$('.overlay a').forEach(a => a.addEventListener('click', () => $('.overlay')?.remove()));
-  const ms = $('#multisite'); if (ms) ms.onchange = () => store.setMyPrefs({ multiSite: ms.checked }).then(() => { applyModes(); toast(ms.checked ? 'Building choices will show' : 'Building choices hidden; using your building', 'success'); }).catch(e => toast(e.code || e.message, 'error'));
+  const ms = $('#multisite'); if (ms) ms.onchange = () => store.setMyPrefs({ multiSite: ms.checked }).then(() => { applyModes(); toast(ms.checked ? 'Team choices will show' : 'Team choices hidden; using your team', 'success'); }).catch(e => toast(e.code || e.message, 'error'));
   const st = $('#simpletog'); if (st) st.onclick = () => { const on = !st.classList.contains('on'); st.classList.toggle('on', on);
     store.setMyPrefs({ mode: on ? 'simple' : 'full' }).then(() => { applyModes(); toast(on ? 'Simple mode on' : 'Full mode: all options showing', 'success'); }).catch(e => toast(e.code || e.message, 'error')); };
-  store.listSites().then(sites => {
+  listTeams().then(sites => {
     sitesCache = sites; const sel = $('#mysite'); if (!sel) return;
-    if (sites.length <= 1) $('#multi-wrap')?.remove();
-    if (!sites.length) { $('#mysite-wrap').innerHTML = `<div class="small muted">${can(user, 'admin') ? 'Add your buildings under Admin → Buildings.' : ''}</div>`; return; }
+    if (sites.length <= 1) { $('#multi-wrap')?.remove(); $('#mysite-wrap').innerHTML = `<div class="small muted">${can(user, 'edit') ? 'One team so far. Add teams under Team → Teams.' : ''}</div>`; return; }
     sel.innerHTML = `<option value="">Not set</option>` + sites.map(x => `<option value="${x.id}" ${user.prefs?.site === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     sel.onchange = () => store.setMyPrefs({ site: sel.value }).then(() => { applyModes(); toast('Saved', 'success'); }).catch(e => toast(e.code || e.message, 'error'));
   }).catch(() => {});
@@ -435,8 +435,9 @@ function viewRoom(id) { app.innerHTML = ''; renderLive(app, user, { mode: 'room'
 async function viewToday() {
   if (!can(user, 'edit')) { location.hash = '#/'; return; }
   const main = $('main'); main.innerHTML = '<div class="muted">Loading…</div>';
-  const site = user.prefs?.site || 'all';
-  const [ps, ci, sites, waitingN, runs] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), store.listSites().catch(() => []),
+  const teamsAll = await listTeams().catch(() => []);
+  const site = teamsAll.some(t => t.id === user.prefs?.site) ? user.prefs.site : (teamsAll.length === 1 ? teamsAll[0].id : 'all');
+  const [ps, ci, sites, waitingN, runs] = await Promise.all([store.listPractices().catch(() => []), checkinSummary(site).catch(() => null), Promise.resolve(teamsAll),
     can(user, 'admin') ? store.listUsers().then(us => us.filter(u => u.role === 'pending').length).catch(() => 0) : 0,
     store.listRuns().catch(() => []), loadTeamConfigs()]);
   const cfg = teamCfg(site);
@@ -458,7 +459,9 @@ async function viewToday() {
 
   const step = (n, title, done, body) => `<div class="tstep ${done ? 'done' : ''}"><div class="tn">${done ? '✓' : n}</div><div class="grow" style="min-width:0"><b>${title}</b>${body}</div></div>`;
   const otherLive = liveRuns.filter(r => r !== live);
-  main.innerHTML = `<div class="today-h"><div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}${sites.find(x => x.id === site) ? ' · ' + esc(sites.find(x => x.id === site).name) : ''}</div>
+  const curTeam = sites.find(x => x.id === site);
+  main.innerHTML = `<div class="today-h"><div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+      ${sites.length > 1 ? `<button class="teamsw" data-act="teamsw">${curTeam ? esc(curTeam.name) : 'All teams'} <span>▾ switch team</span></button>` : ''}
       <h1>Today</h1><div class="motto">${MOTTO.map(esc).join('<span>•</span>')}</div></div>
     ${!isSetUp(user) ? `<a class="roomlink" href="#/setup" style="margin:0 0 12px;border-style:solid;border-color:rgba(59,130,246,.55)"><span class="q3-ic" style="--c:#3b82f6">⚙</span><span class="grow"><b>Set up your team (1 minute)</b><small>Pick what your team uses: weigh-ins, sizes, goals, team photo…</small></span><span class="muted">›</span></a>` : ''}
     ${waitingN ? `<a class="roomlink" href="#/admin" style="margin:0 0 12px;border-style:solid;border-color:rgba(250,204,21,.5)"><span class="q3-ic" style="--c:#facc15">👤</span><span class="grow"><b>${waitingN} ${waitingN === 1 ? 'person is' : 'people are'} waiting for approval</b><small>Tap to approve new coaches</small></span><span class="muted">›</span></a>` : ''}
@@ -487,6 +490,11 @@ async function viewToday() {
     const a = e.target.closest('[data-act]'); if (!a || a.disabled) return;
     if (a.dataset.act === 'tstart') location.hash = `#/run/${pick.id}`;
     if (a.dataset.act === 'tablet') startTablet(sites, user);
+    if (a.dataset.act === 'teamsw') {
+      modal({ title: 'Which team are you working with?', body: `<div class="stack">${sites.map(t => `<button class="dr" data-act="pickteam" data-id="${t.id}"><span class="grow"><span class="dr-t" style="text-transform:none">${esc(t.name)}</span><span class="dr-s">${{ girls: 'Girls', boys: 'Boys', mixed: 'Boys & girls' }[t.gender] || ''}</span></span><span class="dr-plus">${t.id === site ? '✓' : '›'}</span></button>`).join('')}
+          <a class="btn ghost" href="#/teams" data-act="close">⚙ Manage teams</a></div>`,
+        onAction: async (act, el, w, close) => { if (act !== 'pickteam') return; close(); await store.setMyPrefs({ site: el.dataset.id }); applyModes(); sessionStorage.removeItem('today-pick'); viewToday(); } });
+    }
     if (a.dataset.act === 'tgoal') practiceGoalSheet(pick, async (goal) => {
       const p = { ...pick, goal };
       if (canEditPractice(user, p)) await store.savePractice(p); else { const c = { ...p }; delete c.id; c.ownerUid = null; c.ownerName = null; await store.savePractice(c); sessionStorage.setItem('today-pick', c.id); }
@@ -717,8 +725,8 @@ async function viewAdmin() {
   $$('[data-approve]').forEach(b => b.onclick = async () => { try { await store.setUser(b.dataset.approve, { role: b.dataset.r }); toast(`Approved as ${ROLE_LABEL[b.dataset.r]}`, 'success'); viewAdmin(); } catch (e) { toast(e.code || e.message, 'error'); } });
   $('#invcopy').onclick = async () => { const t = $('#invmsg').value; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into a text or email.', 'success'); } catch { $('#invmsg').select(); } };
   $$('[data-uid]').forEach(s => s.onchange = async () => { try { await store.setUser(s.dataset.uid, { role: s.value }); toast('Role updated', 'success'); } catch (e) { toast(e.code || e.message, 'error'); } });
-  $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); sitesCache = null; viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
-  $$('[data-delsite]').forEach(b => b.onclick = async () => { if (await confirmBox('Remove building?', 'Past practice records keep the building name.', 'Remove')) { await store.deleteSite(b.dataset.delsite); sitesCache = null; viewAdmin(); } });
+  $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); sitesCache = null; clearTeams(); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
+  $$('[data-delsite]').forEach(b => b.onclick = async () => { if (await confirmBox('Remove building?', 'Past practice records keep the building name.', 'Remove')) { await store.deleteSite(b.dataset.delsite); sitesCache = null; clearTeams(); viewAdmin(); } });
   $('#inv').onsubmit = async (e) => { e.preventDefault(); try { await store.saveInvite($('#ie').value, $('#ir').value); toast('Invite added', 'success'); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
   $$('[data-delinv]').forEach(b => b.onclick = async () => { await store.deleteInvite(b.dataset.delinv); viewAdmin(); });
   $('#seedU').onclick = async () => { $('#seedU').disabled = true; $('#seedOut').textContent = 'Working…'; try { $('#seedOut').textContent = (await store.seedTestAccounts()).join('\n'); } catch (e) { $('#seedOut').textContent = e.message; } $('#seedU').disabled = false; };

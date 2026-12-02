@@ -7,6 +7,7 @@ import { keepAwake } from './audio.js';
 import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes, photoStatus, tagMePhoto, boysAnswered, saveBoys } from './roster.js';
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
+import { listTeams, inTeam, isGirl, teamById, memberFields } from './teams.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -24,7 +25,7 @@ async function hash(pin) {
 export async function startTablet(sites, user) {
   const m = modal({ title: '📱 Tablet check-in', body: `<div class="stack">
       <div class="small muted">This device becomes a locked check-in station. Girls tap their name and type their weight; they can't open anything else. It stays this way until you enter your PIN.</div>
-      ${sites.length ? `<label class="field sitepick"><span class="tiny">Which building's girls?</span><select class="input" id="tsite"><option value="">Everyone</option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${sites.length > 1 ? `<label class="field sitepick"><span class="tiny">Which team?</span><select class="input" id="tsite"><option value="">Everyone</option>${sites.map(s => `<option value="${s.id}" ${user.prefs?.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       <label class="field"><span class="tiny">Pick a 4-digit PIN to unlock it later</span><input class="input kw" id="tpin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="letter-spacing:.4em"></label></div>`,
     footer: `<button class="btn" data-act="close">Cancel</button><button class="btn go lg" data-act="go">Lock it &amp; start</button>`,
     onAction: async (act, el, w, close) => {
@@ -45,11 +46,12 @@ export async function viewTablet(app) {
   keepAwake(true);
   document.body.classList.add('tablet-mode');
   let athletes = [], recs = [], q = '';
+  const teams = await listTeams().catch(() => []); const team = teamById(teams, C.site || store.user?.prefs?.site) || (teams.length === 1 ? teams[0] : null);
   await loadTeamConfigs(); let T = teamCfg(C.site), K = T.sizes ? T.sizeKinds : [];
   const refreshSetup = async () => { await loadTeamConfigs(); T = teamCfg(C.site); K = T.sizes ? T.sizeKinds : []; };
   const reload = async () => {
     const [ath, w] = await Promise.all([store.list('athletes').catch(() => athletes), store.list('weighins', ['date', '==', today()]).catch(() => recs)]);
-    athletes = ath.filter(a => a.active !== false && (!C.site || !a.site || a.site === C.site)).sort((a, b) => (a.first || '').localeCompare(b.first || '') || (a.last || '').localeCompare(b.last || ''));
+    athletes = ath.filter(a => a.active !== false && inTeam(a, C.site)).sort((a, b) => (a.first || '').localeCompare(b.first || '') || (a.last || '').localeCompare(b.last || ''));
     recs = w;
   };
   const recOf = (id) => recs.find(r => r.athleteId === id);
@@ -141,7 +143,7 @@ export async function viewTablet(app) {
     idle(60000);
     $('#tbody').innerHTML = `<div class="tab-step tab-sz">
       <h1 class="tab-hi">Your sizes</h1><div class="tab-sub">Singlet: pick <b>one size up</b> from your swimsuit.</div>
-      ${sizeRows(a, K)}
+      ${sizeRows(a, K, isGirl(a, team))}
       <div class="tab-actions"><button class="tab-btn ghost" data-skip>Not sure, skip</button><button class="tab-btn go" data-next>Next ✓</button></div></div>`;
     bindSizeRows($('#tbody'));
     $('#tbody').onclick = async (e) => {
@@ -166,7 +168,7 @@ export async function viewTablet(app) {
   }
 
   // ---- 2c. Team photo: tap your face (only if there's a photo and she isn't in it yet)
-  function afterSizes(a) { if (T.boys && !boysAnswered(a)) return boys(a); afterBoys(a); }
+  function afterSizes(a) { if (T.boys && isGirl(a, team) && !boysAnswered(a)) return boys(a); afterBoys(a); }
   async function afterBoys(a) {
     clearTimeout(idleT);
     if (T.photo) { let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
@@ -232,7 +234,7 @@ export async function viewTablet(app) {
       $('#tbody').oninput = null;
       let a = athletes.find(x => x.first.toLowerCase() === first.toLowerCase() && x.last.toLowerCase() === last.toLowerCase());
       try {
-        if (!a) { const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', site: C.site || '', active: true, addedBy: 'tablet' }); a = { id, first, last, grade, site: C.site || '', active: true }; athletes.push(a); }
+        if (!a) { const mf = memberFields(teams, C.site || store.user?.prefs?.site || teams[0]?.id); const id = await store.put('athletes', null, { first, last, grade, nick: '', level: '', ...mf, active: true, addedBy: 'tablet' }); a = { id, first, last, grade, ...mf, active: true }; athletes.push(a); }
       } catch (err) { return toast('Couldn\'t add you. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
       if (T.weigh) weight(a, true); else checkInNoWeight(a);
     };

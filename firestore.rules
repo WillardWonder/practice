@@ -160,6 +160,11 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if isCoach();
     }
+    // Teams: girls, boys, and shared teams (e.g. all middle school). Wrestlers list their teams.
+    match /teams/{id} {
+      allow read: if isMember();
+      allow write: if isCoach() && (request.resource == null || request.resource.data.name is string);
+    }
     match /settings/{id} {
       allow read: if isStaff();
       allow write: if isCoach();

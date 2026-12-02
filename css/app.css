@@ -773,3 +773,11 @@ body.onesite .sitepick { display: none !important; }
 .boystag { color: #93c5fd; font-weight: 800; }
 #bl .wrow .seg button { padding: 7px 9px; font-size: 13px; }
 .boysrow .seg button.on, #bl .seg button.on { background: var(--green); color: #04210e; }
+.teamsw { display: inline-flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(250,204,21,.45); background: rgba(250,204,21,.08); color: var(--gold); font-weight: 900; font-size: 15px; cursor: pointer; }
+.teamsw span { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.tschk { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.tschk label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; }
+.tschk input { width: 18px; height: 18px; accent-color: var(--green); }
+.awl { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; max-height: 52vh; overflow: auto; }
+.awr { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; background: rgba(255,255,255,.03); font-weight: 700; }
+.awr input { width: 18px; height: 18px; accent-color: var(--green); }

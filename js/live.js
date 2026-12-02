@@ -12,6 +12,7 @@ import { store, can } from './store.js';
 import { TEAM_NAME, PROGRAM_NAME, MOTTO } from './config.js';
 import { teamGoals, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal, isHere } from './roster.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
+import { listTeams, inTeam } from './teams.js';
 
 let S = null;
 
@@ -109,7 +110,7 @@ function shellHTML() {
 
 // ---- Start a new run ---------------------------------------------------
 async function showPrestart() {
-  try { S.sites = await store.listSites(); } catch (e) { S.sites = []; }
+  try { S.sites = await listTeams(); } catch (e) { S.sites = []; }
   if (!S) return;
   const st = getSettings();
   const total = practiceDuration(S.practice);
@@ -119,7 +120,7 @@ async function showPrestart() {
     <div class="tiny">Ready to run</div>
     <h1 style="font-size:clamp(28px,5vw,56px);font-weight:900;font-style:italic;text-transform:uppercase">${esc(S.practice.title)}</h1>
     <div class="muted">${Math.round(total / 60)} min · ${S.practice.blocks.length} blocks · ends ~${new Date(Date.now() + (total + st.leadIn) * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
-    ${S.sites?.length ? `<label class="field sitepick" style="min-width:260px"><span class="tiny">Where is this practice?</span><select class="input" id="l-site">${S.sites.map(x => `<option value="${x.id}" ${x.id === (S.user.prefs?.site || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+    ${S.sites?.length > 1 ? `<label class="field sitepick" style="min-width:260px"><span class="tiny">Which team is practicing?</span><select class="input" id="l-site">${S.sites.map(x => `<option value="${x.id}" ${x.id === (S.user.prefs?.site || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
     <button class="goalcard ${goalIsToday(S.practice) ? 'ok' : 'need'} ${teamCfg(S.user.prefs?.site).practiceGoal ? '' : 'hidden'}" data-act="pgoal" id="l-goal" style="max-width:560px">${goalIsToday(S.practice) ? `<span class="tiny">🎯 Today's goal</span><span class="gt">${esc(goalText(S.practice.goal))}</span>` : `<span class="tiny">🎯 Set today's practice goal (optional)</span><span class="gt">${S.practice.goal?.what ? 'Last goal: ' + esc(goalText(S.practice.goal)) : 'Tap to set it'}</span>`}</button>
     <button class="go" data-act="start">Start</button>
     <div class="small" id="l-voice" style="color:#93c5fd"></div>
@@ -174,7 +175,7 @@ async function startRun() {
   // Snapshot today's check-in onto the run, so the practice record has attendance even if the end screen is never saved.
   try {
     const [ath, w] = await Promise.all([store.list('athletes'), store.list('weighins', ['date', '==', run.date])]);
-    const ros = ath.filter(a => a.active !== false && (!site || !a.site || a.site === site));
+    const ros = ath.filter(a => a.active !== false && inTeam(a, site));
     if (ros.length) { const inn = new Set(w.filter(isHere).map(x => x.athleteId));
       run.attendance = ros.filter(a => inn.has(a.id)).length; run.absent = ros.filter(a => !inn.has(a.id)).map(a => `${a.first} ${a.last}`).sort(); }
   } catch {}
@@ -266,7 +267,7 @@ async function startRoom(runId) {
   if (runId) { follow(runId); return; }
   // Each TV belongs to one building, so practices at other schools don't take it over.
   let sites = [];
-  try { sites = await store.listSites(); } catch (e) {}
+  try { sites = await listTeams(); if (sites.length <= 1) sites = []; } catch (e) {}
   if (!S) return;
   S.sites = sites;
   const saved = localStorage.getItem(ROOM_KEY);
@@ -286,10 +287,10 @@ async function startRoom(runId) {
 
 function pickRoom(sites) {
   $('#l-stage').innerHTML = `<div class="stack" style="max-width:640px;width:100%;text-align:center">
-    <div class="idle"><div class="t2">Which room is this TV in?</div></div>
-    <div class="small muted">This TV will only show practices running in this building. You only pick once.</div>
+    <div class="idle"><div class="t2">Which team is this TV for?</div></div>
+    <div class="small muted">This TV will only show that team's practice. You only pick once.</div>
     ${sites.map(x => `<button class="btn xl" style="width:100%" data-act="room-pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}
-    <button class="btn lg ghost" data-act="room-pick" data-id="">Show any building</button></div>`;
+    <button class="btn lg ghost" data-act="room-pick" data-id="">Show any team</button></div>`;
 }
 
 async function idleRoom() {
@@ -305,7 +306,7 @@ async function idleRoom() {
   } catch (e) {}
   if (!S || S.run) return;
   const roomName = (S.sites || []).find(x => x.id === S.roomSite)?.name;
-  const bd = $('#l-badge'); if (bd && (S.sites || []).length) bd.innerHTML = `<button class="btn sm ghost" data-act="room-change" style="color:#64748b">${esc(roomName || 'All buildings')} ▾</button>`;
+  const bd = $('#l-badge'); if (bd && (S.sites || []).length) bd.innerHTML = `<button class="btn sm ghost" data-act="room-change" style="color:#64748b">${esc(roomName || 'All teams')} ▾</button>`;
   $('#l-stage').innerHTML = `<div class="idle"><div class="t1">${esc(TEAM_NAME)}</div><div class="t2">${esc(PROGRAM_NAME)}</div>${roomName ? `<div class="sub" style="margin-top:8px">${esc(roomName)}</div>` : ''}
     <div class="bigclock" id="l-bigclock"></div>${today}
     <div class="small" style="color:#475569;margin-top:24px">This screen switches on its own when a coach starts practice.</div></div>`;
@@ -748,7 +749,7 @@ function showSummary() {
   const day = new Date(); const dstr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
   let roster = [], absent = new Set(), recs = [];
   Promise.all([store.list('athletes'), store.list('weighins', ['date', '==', dstr])]).then(([ath, w]) => {
-    recs = w; roster = ath.filter(a => a.active !== false && (!r.site || !a.site || a.site === r.site)).sort((x, y) => (x.last || '').localeCompare(y.last || ''));
+    recs = w; roster = ath.filter(a => a.active !== false && inTeam(a, r.site)).sort((x, y) => (x.last || '').localeCompare(y.last || ''));
     const inToday = new Set(w.filter(isHere).map(x => x.athleteId));
     roster.forEach(a => { if (!inToday.has(a.id)) absent.add(a.id); }); paintAtt();
   }).catch(() => { const el = div.querySelector('#d-roster'); if (el) el.innerHTML = '<span class="small muted">Roster not available.</span>'; });

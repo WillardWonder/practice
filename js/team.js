@@ -2,6 +2,7 @@
 // Stored in settings/team-<building id> (or team-all when there are no buildings).
 import { store, can } from './store.js';
 import { esc, $, toast } from './ui.js';
+import { listTeams } from './teams.js';
 
 export const FEATURES = [
   { group: 'Check-in', items: [
@@ -55,12 +56,13 @@ export async function saveTeamCfg(site, cfg) {
 export async function viewTeamSetup(main, user) {
   if (!can(user, 'edit')) { location.hash = '#/'; return; }
   main.innerHTML = '<div class="muted">Loading…</div>';
-  const [sites] = await Promise.all([store.listSites().catch(() => []), loadTeamConfigs(true)]);
+  const [all] = await Promise.all([listTeams().catch(() => []), loadTeamConfigs(true)]);
+  const sites = all.length > 1 ? all : [];
   let site = sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : (sites.length ? sites[0].id : 'all');
   const draw = () => {
     const c = teamCfg(site), exact = !!cache?.[docId(site)];
     main.innerHTML = `<div class="page-head"><div><h1>Team setup</h1><div class="small muted">Pick what your team uses. You can change it any time.</div></div></div>
-      ${sites.length ? `<label class="field" style="margin-bottom:12px"><span class="tiny">Team / building</span><select class="input" id="tsSite">${sites.map(s => `<option value="${s.id}" ${s.id === site ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+      ${sites.length ? `<label class="field" style="margin-bottom:12px"><span class="tiny">Team</span><select class="input" id="tsSite">${sites.map(s => `<option value="${s.id}" ${s.id === site ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       ${!exact && sites.length ? `<div class="small" style="color:#fde68a;margin:-4px 0 12px">This team hasn't been set up yet. These are the starting choices.</div>` : ''}
       <label class="field" style="margin-bottom:14px"><span class="tiny">Team name (optional)</span><input class="input" id="tsName" value="${esc(c.teamName || '')}" placeholder="e.g. Merrill MS Girls"></label>
       ${FEATURES.map(g => `<div class="section-title">${g.group}</div><div class="stack">${g.items.map(i => `
