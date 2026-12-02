@@ -761,3 +761,7 @@ body.onesite .sitepick { display: none !important; }
 .tskinds label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
 .tskinds input { width: 18px; height: 18px; accent-color: var(--green); }
 .tsopt:not(.on) .tskinds { opacity: .45; pointer-events: none; }
+/* skip the rest of a multi-step block (e.g. the whole warm-up) */
+.skipblk { display: block; margin-top: 8px; padding: 9px 14px; border-radius: 12px; border: 1.5px solid rgba(250,204,21,.5); background: rgba(250,204,21,.08); color: #fde68a; font-weight: 800; font-size: 14px; cursor: pointer; text-align: left; max-width: 100%; }
+.skipblk:active { background: rgba(250,204,21,.2); }
+#live.locked .skipblk { opacity: .4; pointer-events: none; }

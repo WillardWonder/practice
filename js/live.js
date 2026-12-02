@@ -85,7 +85,8 @@ function shellHTML() {
     <div class="prog" id="l-prog"></div>
     <div class="stage" id="l-stage"></div>
     <div class="bottom" id="l-bottom">
-      <div class="next"><div class="tiny" style="color:#3b82f6">Up next</div><div class="n" id="l-next">—</div></div>
+      <div class="next"><div class="tiny" style="color:#3b82f6">Up next</div><div class="n" id="l-next">—</div>
+        ${room ? '' : '<button class="skipblk hidden" data-act="skipblock" id="l-skipblk" title="Skip the rest of this block (Shift + →)"></button>'}</div>
       ${room ? `<div class="right" id="l-roomctl"><button class="btn sm" data-act="sound" id="l-soundbtn">🔇 Click for sound</button><button class="btn sm" data-act="fs">⛶</button></div>` : `
       <div class="ctrls" id="l-ctrls">
         <button class="cb" data-act="prev" title="Back (←)" aria-label="Previous">⏮</button>
@@ -450,7 +451,20 @@ function paintStage() {
   }
 }
 
+// The rest of the current block (e.g. the remaining warm-up moves): how many steps are left and where it ends.
+function blockRest() {
+  const i = S.clock.segIndex; let seg = S.segs[i]; if (!seg) return null;
+  // During the "Get ready" countdown, offer to skip the whole first block (usually the warm-up).
+  const lead = seg.kind === 'leadin'; if (lead) { seg = S.segs[i + 1]; if (!seg) return null; }
+  const from = lead ? i + 1 : i;
+  let end = from + 1; while (end < S.segs.length && S.segs[end].blockIndex === seg.blockIndex) end++;
+  const left = lead ? end - from : end - i - 1; if (left < (lead ? 2 : 1)) return null;
+  const title = S.practice?.blocks?.[seg.blockIndex]?.title || seg.group || seg.title;
+  return { left, end, title, lead };
+}
 function paintNext() {
+  const sb = $('#l-skipblk');
+  if (sb) { const r = S.clock.done ? null : blockRest(); sb.classList.toggle('hidden', !r); if (r) sb.textContent = r.lead ? `⏭ Skip ${r.title} (${r.left} steps)` : `⏭ Skip rest of ${r.title} (${r.left} left)`; }
   const n = $('#l-next'); if (!n) return;
   const i = S.clock.segIndex, nx = S.segs[i + 1];
   n.textContent = i >= S.segs.length ? 'Done' : nx ? (nx.kind === 'rest' ? `Rest ${fmtDur(nx.durationSec)}` : nx.assignments ? `${nx.title} · ${nx.sub}` : nx.sub && nx.rounds ? `${nx.title} · ${nx.sub}` : nx.title) : 'Finish';
@@ -552,6 +566,7 @@ function act(a, el) {
   if (S.locked) return;
   if (a === 'toggle') command(S.clock.running ? 'pause' : 'play');
   else if (a === 'next') { if (S.clock.segIndex >= S.segs.length - 1) return confirmEnd(); command('next'); }
+  else if (a === 'skipblock') { const r = blockRest(); if (!r) return; if (r.end >= S.segs.length) return confirmEnd(); command('jump', r.end); toast(r.lead ? `Skipped ${r.title}` : `Skipped the rest of ${r.title}`); }
   else if (a === 'prev') command('prev');
   else if (a === 'plus') { command('add', 60); toast('+1:00'); }
   else if (a === 'minus') command('add', -30);
@@ -588,6 +603,7 @@ function bindControls() {
     const k = e.key;
     if (S.mode === 'start' && (k === ' ' || k === 'Enter')) { e.preventDefault(); return act('start'); }
     if (k === ' ' || k === 'Enter' || k === 'k') { e.preventDefault(); act('toggle'); }
+    else if (k === 'ArrowRight' && e.shiftKey) { e.preventDefault(); act('skipblock'); }
     else if (k === 'ArrowRight' || k === 'PageDown' || k === 'n') { e.preventDefault(); act('next'); }
     else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'p') { e.preventDefault(); act('prev'); }
     else if (k === '+' || k === '=') act('plus');
@@ -609,6 +625,7 @@ function setupVoiceCommands() {
     if (!/\bcoach\b/.test(t)) return;
     if (/pause|stop|hold/.test(t)) { if (S.clock.running) act('toggle'); }
     else if (/\b(go|start|resume)\b/.test(t)) { if (!S.clock.running) act('toggle'); }
+    else if (/skip (the )?(whole|rest|all|warm ?up|block)|skip warm/.test(t)) act('skipblock');
     else if (/next|skip/.test(t)) act('next');
     else if (/back|previous/.test(t)) act('prev');
     else if (/minute|more time/.test(t)) act('plus');
