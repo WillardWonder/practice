@@ -506,13 +506,20 @@ function editTeamGoals(tg, done) {
 // so every coach can open it and keep tagging on any device. Tags live in lineups/{id}.
 const lineupId = (site) => `photo-${site && site !== 'all' ? site : 'team'}`;
 // One caption builder for the Team photo page and the Newspaper page.
+export const TEAM_CAPTION = 'Merrill Middle School Girls Wrestling';
+const OLD_TEAM_CAPTION = 'Merrill High School Girls Wrestling';
+const andList = (xs) => xs.length <= 1 ? xs.join('') : xs.length === 2 ? xs.join(' and ') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+// Coaches on the list who aren't tagged in the photo (one word for everyone: "coaches", no titles).
+const coachesMissing = (L) => { const tagged = new Set((L.tags || []).map(t => t.name.trim().toLowerCase())); return (L.coaches || []).filter(c => !tagged.has(c.trim().toLowerCase())); };
 function buildCaption(L, athletes, sites) {
   const names = ROW_NAMES(L.rowsCount);
   const parts = L.rows.map((r, i) => r.length ? `${names[i]}${L.rowsCount > 1 ? ', from left' : ''}: ${r.map(x => x.name).join(', ')}` : '').filter(Boolean);
   const placed = new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
   const pool = athletes.filter(a => a.active !== false && (!L.site || L.site === 'all' || !sites.length || a.site === L.site));
   const missing = L.notPictured ? pool.filter(a => !placed.has(a.id)).map(full) : [];
-  return (L.team ? `${L.team}. ` : '') + parts.join('. ') + (parts.length ? '.' : '') + (missing.length ? ` Not pictured: ${missing.join(', ')}.` : '') + (L.photographer ? ` (Photo by ${L.photographer})` : '');
+  const mc = L.notPictured ? coachesMissing(L) : [];
+  const np = [missing.join(', '), mc.length ? `${mc.length === 1 ? 'coach' : 'coaches'} ${andList(mc)}` : ''].filter(Boolean).join('; ');
+  return (L.team ? `${L.team}. ` : '') + parts.join('. ') + (parts.length ? '.' : '') + (np ? ` Not pictured: ${np}.` : '') + (L.photographer ? ` (Photo by ${L.photographer})` : '');
 }
 // Firebase can't hold lists inside lists (rows of names), so the lineup is stored as one JSON string.
 const lineupDoc = (L) => { const { savedAt, ...state } = L; return { json: JSON.stringify(state), site: L.site || 'all' }; };
@@ -660,6 +667,8 @@ export async function viewLineup(main, user) {
   const siteGuess = L?.site || (sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all');
   try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(siteGuess)); const st = lineupState(saved); if (st && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...st, savedAt: saved.updatedAt }; } catch (e) {}
   L ||= { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all', notPictured: true, extras: [] };
+  if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = TEAM_CAPTION; // old starting value → middle school
+  L.coaches ||= [];
   const pool = () => athletes.filter(a => a.active !== false && (L.site === 'all' || !sites.length || a.site === L.site));
   const placed = () => new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
   const caption = () => buildCaption(L, athletes, sites);
@@ -668,6 +677,7 @@ export async function viewLineup(main, user) {
   const saveShared = () => { clearTimeout(shareT); shareT = setTimeout(async () => { L.savedAt = Date.now(); const { savedAt, ...state } = L;
     try { await store.put('lineups', lineupId(L.site), lineupDoc(L)); const st = $('#lsave'); if (st) st.textContent = '✓ Saved for every coach'; } catch (e) { const st = $('#lsave'); if (st) st.textContent = '⚠ Not saved to the team: ' + (e.code || e.message); } }, 600); };
   const draw = () => {
+    drawCoaches();
     if (L.tags.length) L.rows = rowsFromTags(L.tags, L.rowsCount);
     const pl = placed(), names = ROW_NAMES(L.rowsCount);
     paintTags();
@@ -690,8 +700,12 @@ export async function viewLineup(main, user) {
       <button class="btn ghost sm" id="lclr" style="align-self:flex-end;margin-bottom:8px">Start over</button>
     </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px">
-      <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? 'Merrill High School Girls Wrestling')}"></label>
+      <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? TEAM_CAPTION)}"></label>
       <label class="field"><span class="tiny">Photo by (the paper credits this)</span><input class="input" id="lph" value="${esc(L.photographer || '')}" placeholder="Photographer's name"></label></div>
+    <div class="card" style="margin-bottom:12px"><div class="tiny" style="margin-bottom:6px">Coaches</div>
+      <div class="small muted" style="margin-bottom:8px">Everyone who coaches or helps. Tag them in the photo like anyone else; anyone not tagged is listed as "Not pictured: coaches …".</div>
+      <div class="row wrap" id="lcoaches" style="gap:6px;margin-bottom:8px"></div>
+      <form class="row" id="lcf" style="gap:6px"><input class="input grow" id="lcn" placeholder="Coach's name" autocapitalize="words" autocomplete="off"><button class="btn sm">＋ Add</button></form></div>
     <div class="card" style="margin-bottom:12px"><div class="row wrap between" style="gap:8px"><b>📷 Tag the team photo</b>
         <span class="row wrap" style="gap:6px;min-width:0;flex:1 1 100%"><label class="btn primary sm"><span id="lupl">Upload photo</span><input type="file" id="lphoto" accept="image/*" hidden></label><button class="btn sm hidden" id="lkey">🔢 Name key</button><button class="btn sm ghost hidden" id="lclear">🧹 Clear all names</button><button class="btn sm ghost hidden" id="lphdel">Remove photo</button></span></div>
       <div class="small muted" style="margin-top:6px">Upload the photo, then tap it to open <b>full screen</b>. Pinch or double-tap to zoom, tap each face, and pick or type her name. Rows and left-to-right order build themselves. Saved for every coach. <span id="lsave"></span> <a href="#/phototest" style="color:var(--gold)">Upload not working? Run the photo test</a></div>
@@ -747,7 +761,7 @@ export async function viewLineup(main, user) {
     const fs = document.createElement('div'); fs.className = 'namekey';
     fs.innerHTML = `<div class="nkbar no-print"><b>Name key</b><span class="grow"></span><button class="btn sm" data-k="print">🖨 Print</button><button class="btn primary sm" data-k="x">Done</button></div>
       <div class="nkpage"><div class="nkimg"><img src="${photo.data}" alt="Team photo">${L.tags.map(t => `<span class="nkdot" style="left:${t.x}%;top:${t.y}%">${num[(t.id || '') + '|' + t.name] || ''}</span>`).join('')}</div>
-      <h2>${esc(L.team || 'Merrill High School Girls Wrestling')}</h2>
+      <h2>${esc(L.team || TEAM_CAPTION)}</h2>
       ${L.rows.map((r, i) => r.length ? `<div class="nkrow"><b>${names[i]}${L.rowsCount > 1 ? ', from left' : ''}:</b> ${r.map(x => `<span><i>${num[(x.id || '') + '|' + x.name]}</i>${esc(x.name)}</span>`).join('')}</div>` : '').join('')}
       ${L.photographer ? `<div class="small">Photo by ${esc(L.photographer)}</div>` : ''}
       <div class="nkcap"><div class="tiny">Caption for the paper</div>${esc(caption())}</div></div>`;
@@ -823,15 +837,17 @@ export async function viewLineup(main, user) {
         <div class="card" style="background:#0d1428"><div class="tiny" style="margin-bottom:6px">Not on the roster yet? Add her</div>
           <div class="grid" style="grid-template-columns:1fr 1fr 64px;gap:6px"><input class="input" id="tf" placeholder="First" autocapitalize="words"><input class="input" id="tln" placeholder="Last" autocapitalize="words">
             <select class="input" id="tg"><option value="">Gr</option>${GRADES.slice(6).map(g => `<option>${g}</option>`).join('')}</select></div>
-          <div class="row" style="gap:6px;margin-top:6px"><button class="btn primary grow" data-act="newgirl">＋ Add wrestler</button><button class="btn" data-act="newother">＋ Coach / other</button></div></div></div>`,
+          <div class="row" style="gap:6px;margin-top:6px"><button class="btn primary grow" data-act="newgirl">＋ Add wrestler</button><button class="btn" data-act="newother">＋ Coach / other</button></div></div>
+        ${(L.coaches || []).length ? `<div><div class="tiny" style="margin-bottom:6px">Coaches</div><div class="row wrap" style="gap:6px">${L.coaches.map(c => `<button class="chip" data-act="coach" data-n="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>` : ''}</div>`,
       footer: t ? '<button class="btn danger" data-act="untag">Remove this tag</button><span class="grow"></span><button class="btn" data-act="close">Cancel</button>' : '',
       onAction: async (act, el, w, close) => {
         if (act === 'pick') { const a = athletes.find(z => z.id === el.dataset.id); set(a.id, full(a)); close(); }
         if (act === 'untag') { L.tags.splice(idx, 1); close(); draw(); }
+        if (act === 'coach') { set(null, el.dataset.n); close(); return; }
         if (act === 'newgirl' || act === 'newother') {
           const first = cap(w.querySelector('#tf').value), last = cap(w.querySelector('#tln').value), grade = w.querySelector('#tg').value;
           if (!first) return toast('Type a name', 'error');
-          if (act === 'newother') { set(null, `${first} ${last}`.trim()); close(); return; }
+          if (act === 'newother') { const n = `${first} ${last}`.trim(); if (!(L.coaches ||= []).some(c => c.toLowerCase() === n.toLowerCase())) L.coaches.push(n); set(null, n); close(); return; }
           if (!last) return toast('First and last name, please', 'error');
           const dup = athletes.find(a => a.first.toLowerCase() === first.toLowerCase() && a.last.toLowerCase() === last.toLowerCase());
           let id = dup?.id;
@@ -846,11 +862,20 @@ export async function viewLineup(main, user) {
   };
   const resize = (n) => { while (L.rows.length < n) L.rows.push([]); if (L.rows.length > n) { const extra = L.rows.splice(n).flat(); L.rows[n - 1].push(...extra); } L.rowsCount = n; L.cur = Math.min(L.cur, n - 1); };
   $('#lrc').onchange = (e) => { resize(+e.target.value); draw(); };
-  $('#lst') && ($('#lst').onchange = async (e) => { L.site = e.target.value; try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(L.site)); const st = lineupState(saved); if (st) L = { ...st, site: e.target.value }; } catch (err) {} viewLineup(main, user); });
+  $('#lst') && ($('#lst').onchange = async (e) => { L.site = e.target.value; try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(L.site)); const st = lineupState(saved); if (st) L = { ...st, site: e.target.value }; if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = TEAM_CAPTION; L.coaches ||= []; } catch (err) {} viewLineup(main, user); });
   $('#lnp').onchange = (e) => { L.notPictured = e.target.checked; draw(); };
   $('#lclr').onclick = async () => { if (await confirmBox('Start over?', 'Clears every row.', 'Clear')) { L.rows = Array.from({ length: L.rowsCount }, () => []); L.tags = []; L.cur = 0; draw(); } };
   $('#lq').oninput = draw;
-  L.team ??= 'Merrill High School Girls Wrestling';
+  function drawCoaches() {
+    const box = $('#lcoaches'); if (!box) return;
+    const missing = new Set(coachesMissing(L));
+    box.innerHTML = (L.coaches || []).map((c, i) => `<span class="chip on" style="gap:6px">${missing.has(c) ? '' : '📷 '}${esc(c)} <button class="xbtn" data-rmcoach="${i}" aria-label="Remove">✕</button></span>`).join('') || '<span class="small muted">No coaches added yet.</span>';
+
+  }
+  drawCoaches();
+  $('#lcf').onsubmit = (e) => { e.preventDefault(); const n = cap($('#lcn').value); if (!n) return;
+    if (!L.coaches.some(c => c.toLowerCase() === n.toLowerCase())) L.coaches.push(n); $('#lcn').value = ''; drawCoaches(); draw(); };
+  $('#lcoaches').onclick = (e) => { const b = e.target.closest('[data-rmcoach]'); if (!b) return; L.coaches.splice(+b.dataset.rmcoach, 1); drawCoaches(); draw(); };
   $('#lteam').oninput = (e) => { L.team = e.target.value.trim(); draw(); };
   $('#lph').oninput = (e) => { L.photographer = e.target.value.trim(); draw(); };
   const cap = (x) => x.trim().replace(/\s+/g, ' ').replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
