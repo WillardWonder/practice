@@ -83,7 +83,7 @@ function shell(active, inner) {
     ${!isFirebase ? `<div class="demo-banner">Local Demo mode: data stays in this browser only. ${user.role !== 'owner' ? '' : ''}Preview as:
       <select id="demorole" style="background:transparent;border:1px solid #a16207;border-radius:8px;padding:2px 6px">${ROLES.filter(r => r !== 'pending').map(r => `<option value="${r}" ${user.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('')}</select></div>` : ''}
     <header class="topbar"><div class="topbar-inner">
-      <a class="brand" href="#/"><span class="mark">BJ</span><span class="txt">${esc(PROGRAM_NAME)}<small>${esc(TEAM_NAME)}</small></span></a>
+      <a class="brand" href="#/"><span class="mark">BJ</span><span class="txt">${esc(PROGRAM_NAME)}<small>${esc(myTeamName())}</small></span></a>
       <nav class="nav">${tabs.map(([h, l]) => `<a href="#/${h}" class="${active === h ? 'on' : ''}">${l}</a>`).join('')}</nav>
       <div class="userchip">
         <a class="btn sm ghost hide-sm" href="#/room" title="Open on the TV in the wrestling room">📺 Room display</a>
@@ -748,10 +748,13 @@ var sitesCache = null;
 // Simple mode folds advanced options behind "More options". Coaches start in Simple, admins in Full.
 function isSimple() { return !!user && (user.prefs?.mode ? user.prefs.mode === 'simple' : !can(user, 'admin')); }
 // A coach with a home building who doesn't work at others never sees building choices.
+window.addEventListener('teams-changed', () => { listTeams(true).then(x => { sitesCache = x; applyModes(); }).catch(() => {}); });
+function myTeamName() { const t = (sitesCache || []).find(x => x.id === user?.prefs?.site); return t && t.gender !== 'girls' ? t.name : TEAM_NAME; }
 function oneSite() { return !sitesCache || sitesCache.length <= 1 || !!(user?.prefs?.site && sitesCache.some(x => x.id === user.prefs.site) && !user.prefs?.multiSite); }
 function applyModes() {
   document.body.classList.toggle('simple', !!isSimple());
   document.body.classList.toggle('onesite', !!oneSite());
+  const bs = document.querySelector('.brand small'); if (bs && user) bs.textContent = myTeamName();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-moreopt]'); if (!b) return;

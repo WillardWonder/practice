@@ -31,13 +31,13 @@ export async function viewTeams(main, user) {
   main.onclick = async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const t = teams.find(x => x.id === b.dataset.id);
-    if (b.dataset.act === 'new' || b.dataset.act === 'edit') return editTeam(t, sites, user, () => viewTeams(main, user));
+    if (b.dataset.act === 'new' || b.dataset.act === 'edit') return editTeam(t, sites, user, () => viewTeams(main, user), active);
     if (b.dataset.act === 'mine') { await store.setMyPrefs({ site: t.id }); toast(`${t.name} is now your team`, 'success'); return viewTeams(main, user); }
     if (b.dataset.act === 'add') return addWrestlers(t, teams, active, () => viewTeams(main, user));
   };
 }
 
-function editTeam(t, sites, user, done) {
+function editTeam(t, sites, user, done, active = []) {
   const isNew = !t;
   modal({ title: isNew ? 'New team' : 'Edit team', body: `<div class="stack">
       <label class="field"><span class="tiny">Name</span><input class="input" id="tmn" value="${esc(t?.name || '')}" placeholder="e.g. Merrill Middle School Wrestling"></label>
@@ -49,7 +49,10 @@ function editTeam(t, sites, user, done) {
     onAction: async (act, el, w, close) => {
       if (act === 'del') {
         if (!(await confirmBox('Delete this team?', 'Wrestlers stay on their other teams. Nobody is deleted.', 'Delete'))) return;
-        try { await deleteTeam(t.id); close(); toast('Team deleted', 'success'); done(); } catch (e) { toast(e.code || e.message, 'error'); }
+        try {
+          // Take the team off its wrestlers first so nobody is left on a team that no longer exists.
+          for (const a of active.filter(a => Array.isArray(a.teams) && a.teams.includes(t.id))) await store.put('athletes', a.id, { ...clean(a), teams: a.teams.filter(x => x !== t.id) });
+          await deleteTeam(t.id); close(); toast('Team deleted', 'success'); done(); } catch (e) { toast(e.code || e.message, 'error'); }
         return;
       }
       if (act !== 'save') return;

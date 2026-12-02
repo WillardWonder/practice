@@ -60,11 +60,12 @@ export function words(team) {
 export const isGirl = (a, team) => a.gender ? a.gender === 'F' : (team?.gender || 'girls') !== 'boys';
 export const genderFor = (team) => team?.gender === 'boys' ? 'M' : team?.gender === 'girls' ? 'F' : '';
 
+const changed = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('teams-changed')); };
 export async function saveTeam(id, data) {
   const clean = { name: (data.name || '').trim(), site: data.site || '', gender: data.gender || 'mixed' };
-  const newId = await store.put('teams', id || null, clean); clearTeams(); return newId;
+  const newId = await store.put('teams', id || null, clean); clearTeams(); changed(); return newId;
 }
-export async function deleteTeam(id) { await store.del('teams', id); clearTeams(); }
+export async function deleteTeam(id) { await store.del('teams', id); clearTeams(); changed(); }
 // Fields for a wrestler added while working in a team: she joins that team (and its building).
 export function memberFields(teams, teamId) {
   const t = teamById(teams, teamId); if (!t) return { site: '' };

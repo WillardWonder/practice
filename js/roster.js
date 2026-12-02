@@ -48,7 +48,7 @@ async function loadWeights() { return can(store.user, 'edit') ? store.list('weig
 const siteName = (sites, id) => sites.find(s => s.id === id)?.name || '';
 // "sites" below are teams. More than one team = show team choices (one automatic team = nothing to choose).
 const multi = (teams) => teams.length > 1;
-const teamNames = (teams, a) => teamsOf(a).map(id => siteName(teams, id)).filter(Boolean).join(', ');
+const teamNames = (teams, a) => teams.filter(t => inTeam(a, t.id)).map(t => t.name).join(', ');
 
 // ---- Roster ----------------------------------------------------------
 let rFilter = { q: '', site: '', showInactive: false };
@@ -136,7 +136,7 @@ function athleteForm(a, sites, user) {
       <label class="field"><span class="tiny">Level</span><select class="input" id="av"><option value=""></option>${LEVELS.map(l => `<option ${a?.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span class="tiny">Also on the boys team?</span><select class="input" id="aboys"><option value="">Not answered</option>${BOYS_OPTS.map(([k, l]) => `<option value="${k}" ${a?.boysTeam === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span class="tiny">Wrestler</span><select class="input" id="agen"><option value="F" ${(a?.gender || genderFor(teamById(sites, site)) || 'F') === 'F' ? 'selected' : ''}>Girl</option><option value="M" ${(a?.gender || genderFor(teamById(sites, site))) === 'M' ? 'selected' : ''}>Boy</option></select></label>
-      ${multi(sites) ? `<div class="field" style="grid-column:1/-1"><span class="tiny">Teams</span><div class="tschk">${sites.map(t => `<label><input type="checkbox" data-team="${t.id}" ${(a ? teamsOf(a) : [site || sites[0].id]).includes(t.id) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')}</div></div>` : ''}
+      ${multi(sites) ? `<div class="field" style="grid-column:1/-1"><span class="tiny">Teams</span><div class="tschk">${sites.map(t => `<label><input type="checkbox" data-team="${t.id}" ${(a ? inTeam(a, t.id) : t.id === (site && site !== 'all' ? site : sites[0].id)) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')}</div></div>` : ''}
     </div>
     <label class="field"><span class="tiny">Mid-season goal</span><input class="input" id="agm" value="${esc(a?.goalMid || '')}" placeholder="e.g. Escape from bottom in under 30 seconds by the holiday tournament"></label>
     <label class="field"><span class="tiny">Season (long-term) goal</span><input class="input" id="agl" value="${esc(a?.goalLong || '')}" placeholder="e.g. Qualify for sectionals at 120"></label></div>`;
@@ -158,7 +158,7 @@ function teamFields(w, base, teams) {
 
 function editAthlete(a, sites, weights, done) {
   const hist = a ? weights.filter(w => w.athleteId === a.id && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date)) : [];
-  const goals = a && teamCfg(teamsOf(a)[0]).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
+  const goals = a && teamCfg((sites.find(t => inTeam(a, t.id)) || {}).id || teamsOf(a)[0]).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
   const absent = 0;
   modal({ title: a ? full(a) : 'Add wrestler', body: athleteForm(a, sites, store.user) + (a ? `
       ${goals.length ? `<div class="tiny" style="margin:16px 0 6px">Practice goals · ${goals.filter(g => g.met === true).length} of ${goals.filter(g => g.met !== undefined).length} hit</div>
@@ -696,7 +696,8 @@ export async function viewLineup(main, user) {
   const siteGuess = L?.site || (sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all');
   try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(siteGuess)); const st = lineupState(saved); if (st && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...st, savedAt: saved.updatedAt }; } catch (e) {}
   L ||= { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all', notPictured: true, extras: [] };
-  if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = TEAM_CAPTION; // old starting value → middle school
+  const capTeam = teamById(sites, L.site);
+  if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = capTeam && capTeam.gender !== 'girls' ? capTeam.name : TEAM_CAPTION; // boys / combined teams start with their own name
   L.coaches ||= [];
   const pool = () => athletes.filter(a => a.active !== false && inTeam(a, L.site));
   const placed = () => new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
@@ -729,7 +730,7 @@ export async function viewLineup(main, user) {
       <button class="btn ghost sm" id="lclr" style="align-self:flex-end;margin-bottom:8px">Start over</button>
     </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px">
-      <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? TEAM_CAPTION)}"></label>
+      <label class="field"><span class="tiny">Team name (starts the caption)</span><input class="input" id="lteam" value="${esc(L.team ?? '')}"></label>
       <label class="field"><span class="tiny">Photo by (the paper credits this)</span><input class="input" id="lph" value="${esc(L.photographer || '')}" placeholder="Photographer's name"></label></div>
     <div class="card" style="margin-bottom:12px"><div class="tiny" style="margin-bottom:6px">Coaches</div>
       <div class="small muted" style="margin-bottom:8px">Everyone who coaches or helps. Tag them in the photo like anyone else; anyone not tagged is listed as "Not pictured: coaches …".</div>

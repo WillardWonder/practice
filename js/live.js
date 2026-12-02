@@ -13,6 +13,8 @@ import { TEAM_NAME, PROGRAM_NAME, MOTTO } from './config.js';
 import { teamGoals, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal, isHere } from './roster.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam } from './teams.js';
+// A boys or combined team's TV shows that team's name; girls teams keep the program name.
+const brandName = (id) => { const t = (S?.sites || []).find(x => x.id === id); return t && t.gender !== 'girls' ? t.name : TEAM_NAME; };
 
 let S = null;
 
@@ -76,7 +78,7 @@ function shellHTML() {
   return `<div class="live ${room ? 'room' : ''}" id="live">
     <div class="lt">
       <div class="row" style="gap:12px;min-width:0">
-        ${room ? `<div class="brand-room"><div class="t1">${esc(TEAM_NAME)}</div><div class="t2">${esc(PROGRAM_NAME)}</div></div>` : `<span id="l-title" class="ellip">${esc(S.practice?.title || '')}</span>`}
+        ${room ? `<div class="brand-room"><div class="t1">${esc(brandName(S.run?.site || S.roomSite))}</div><div class="t2">${esc(PROGRAM_NAME)}</div></div>` : `<span id="l-title" class="ellip">${esc(S.practice?.title || '')}</span>`}
         <span id="l-badge"></span>
       </div>
       <div class="row" style="gap:14px"><span class="sched" id="l-sched"></span><span class="clock" id="l-clock"></span></div>
@@ -307,7 +309,7 @@ async function idleRoom() {
   if (!S || S.run) return;
   const roomName = (S.sites || []).find(x => x.id === S.roomSite)?.name;
   const bd = $('#l-badge'); if (bd && (S.sites || []).length) bd.innerHTML = `<button class="btn sm ghost" data-act="room-change" style="color:#64748b">${esc(roomName || 'All teams')} ▾</button>`;
-  $('#l-stage').innerHTML = `<div class="idle"><div class="t1">${esc(TEAM_NAME)}</div><div class="t2">${esc(PROGRAM_NAME)}</div>${roomName ? `<div class="sub" style="margin-top:8px">${esc(roomName)}</div>` : ''}
+  $('#l-stage').innerHTML = `<div class="idle"><div class="t1">${esc(brandName(S.roomSite))}</div><div class="t2">${esc(PROGRAM_NAME)}</div>${roomName && roomName !== brandName(S.roomSite) ? `<div class="sub" style="margin-top:8px">${esc(roomName)}</div>` : ''}
     <div class="bigclock" id="l-bigclock"></div>${today}
     <div class="small" style="color:#475569;margin-top:24px">This screen switches on its own when a coach starts practice.</div></div>`;
 }
