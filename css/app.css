@@ -765,3 +765,11 @@ body.onesite .sitepick { display: none !important; }
 .skipblk { display: block; margin-top: 8px; padding: 9px 14px; border-radius: 12px; border: 1.5px solid rgba(250,204,21,.5); background: rgba(250,204,21,.08); color: #fde68a; font-weight: 800; font-size: 14px; cursor: pointer; text-align: left; max-width: 100%; }
 .skipblk:active { background: rgba(250,204,21,.2); }
 #live.locked .skipblk { opacity: .4; pointer-events: none; }
+/* boys team */
+.boysrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); background: #0c1430; text-align: left; }
+.boysrow > span { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.boysrow.need { border-color: rgba(250,204,21,.5); } .boysrow.need > span { color: #fde68a; }
+.boysrow .seg button { padding: 9px 12px; }
+.boystag { color: #93c5fd; font-weight: 800; }
+#bl .wrow .seg button { padding: 7px 9px; font-size: 13px; }
+.boysrow .seg button.on, #bl .seg button.on { background: var(--green); color: #04210e; }

@@ -9,6 +9,7 @@ export const FEATURES = [
     { key: 'sizes', label: 'Collect gear sizes at check-in', sub: 'Asked once per girl until her sizes are saved.', def: true, kinds: true },
     { key: 'photo', label: 'Tag girls in the team photo at check-in', sub: 'Each girl taps her face once, for the newspaper caption.', def: false },
     { key: 'goals', label: 'Wrestler daily goal + "how I feel"', sub: 'Optional faces, word of the day and goal after she checks in.', def: false },
+    { key: 'boys', label: 'Ask who also wrestles on the boys team', sub: 'Yes / No / Not sure at check-in until she answers, plus a Boys team list.', def: true },
     { key: 'tablet', label: 'Tablet self check-in', sub: 'A locked tablet where girls check themselves in.', def: true },
   ] },
   { group: 'Practice', items: [

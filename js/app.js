@@ -7,7 +7,7 @@ import { renderLive, teardownLive, settingsModal, runStatus } from './live.js';
 import { readOnlyPractice, printPractice } from './print.js';
 import { runChecks } from './check.js';
 import { openDictate } from './dictate.js';
-import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins, viewMeets, viewKiosk, viewPhotoTest, checkinSummary, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal } from './roster.js';
+import { viewRoster, viewWeighIn, viewLineup, viewSizes, viewPaper, viewCheckins, viewMeets, viewKiosk, viewPhotoTest, viewBoys, checkinSummary, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal } from './roster.js';
 import { TEAM_NAME, PROGRAM_NAME, MOTTO, OWNER_EMAIL, STAFF_EMAILS } from './config.js';
 import { viewTablet, startTablet, tabletOn } from './tablet.js';
 import { viewTeamSetup, loadTeamConfigs, teamCfg, isSetUp } from './team.js';
@@ -54,10 +54,10 @@ async function route() {
   if (name === 'tablet') return can(user, 'edit') ? (location.hash = '#/weighin') : (location.hash = '#/');
   if (name === '' && can(user, 'edit')) { shell('', ''); return viewToday(); }
   // Athletes only get Home, Practices and Live; the roster, weights and history are staff-only.
-  if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
+  if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'boys', 'setup', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
   const views = {
     '': viewHome, practices: viewPractices, p: viewPractice, edit: viewEdit, new: viewNew, run: viewRun, live: viewLiveRun,
-    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
+    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
   };
   (views[name] || viewHome)(id);
 }

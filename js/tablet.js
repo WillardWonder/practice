@@ -4,7 +4,7 @@
 import { esc, $, toast, modal } from './ui.js';
 import { store } from './store.js';
 import { keepAwake } from './audio.js';
-import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes, photoStatus, tagMePhoto } from './roster.js';
+import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows, saveSizes, photoStatus, tagMePhoto, boysAnswered, saveBoys } from './roster.js';
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 
@@ -154,8 +154,20 @@ export async function viewTablet(app) {
     };
   }
 
+  // ---- 2b2. Boys team (asked until she says Yes or No)
+  function boys(a) {
+    idle(60000);
+    $('#tbody').innerHTML = `<div class="tab-step"><h1 class="tab-hi">Boys team too?</h1><div class="tab-sub">Are you also wrestling with the boys team this season?</div>
+      <div class="tab-actions" style="margin-top:26px"><button class="tab-btn go" data-b="yes">Yes</button><button class="tab-btn" data-b="no">No</button></div>
+      <div class="tab-actions"><button class="tab-btn ghost" data-b="maybe">Not sure yet</button></div></div>`;
+    $('#tbody').onclick = async (e) => { const b = e.target.closest('[data-b]'); if (!b) return; idle(60000);
+      try { await saveBoys(a, b.dataset.b); } catch (err) { return toast('Couldn\'t save. Tell your coach. (' + (err.code || err.message) + ')', 'error'); }
+      afterBoys(a); };
+  }
+
   // ---- 2c. Team photo: tap your face (only if there's a photo and she isn't in it yet)
-  async function afterSizes(a) {
+  function afterSizes(a) { if (T.boys && !boysAnswered(a)) return boys(a); afterBoys(a); }
+  async function afterBoys(a) {
     clearTimeout(idleT);
     if (T.photo) { let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
       if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); } }
