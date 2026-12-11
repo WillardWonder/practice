@@ -59,7 +59,7 @@ async function route() {
   if (user.role === 'viewer' && name === 'matches') { location.replace('#/'); return; } // reviews are private to the wrestler and coaches
   const views = {
     '': viewHome, practices: viewPractices, p: viewPractice, edit: viewEdit, new: viewNew, run: viewRun, live: viewLiveRun,
-    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, teams: () => { shell('roster', ''); import('./teamspage.js').then(m => m.viewTeams($('main'), user)); }, matches: (mid) => { shell(user.role === 'athlete' ? 'matches' : 'roster', ''); import('./matches.js').then(m => m.viewMatches($('main'), user, mid)); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
+    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, teams: () => { shell('roster', ''); import('./teamspage.js').then(m => m.viewTeams($('main'), user)); }, checkin: () => { shell('', ''); import('./mytoday.js').then(m => m.viewMyCheckin($('main'), user)); }, matches: (mid) => { shell(user.role === 'athlete' ? 'matches' : 'roster', ''); import('./matches.js').then(m => m.viewMatches($('main'), user, mid)); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
   };
   (views[name] || viewHome)(id);
 }
@@ -233,7 +233,8 @@ async function viewHome() {
   const saved = active.filter(p => p.date !== t).slice(0, 8);
   const coach = can(user, 'edit');
   $('main').innerHTML = `
-    <div class="hero">
+    ${user.role === 'athlete' ? '<div id="mytoday"><div class="mycard"><div class="muted small">Loading today…</div></div></div>' : ''}
+    <div class="hero ${user.role === 'athlete' ? 'hero-sm' : ''}">
       <div class="hero-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
       <h1>${esc(PROGRAM_NAME)}</h1>
       <div class="hero-team">${esc(TEAM_NAME)}</div>
@@ -245,6 +246,7 @@ async function viewHome() {
       <a class="q3" href="#/new/blank"><span class="q3-ic" style="--c:#3b82f6">＋</span><span>Build a new one</span></a>
       <button class="q3" data-dictate><span class="q3-ic" style="--c:#a78bfa">🎤</span><span>Say it, AI builds it</span></button>
     </div>` : ''}
+    ${user.role === 'athlete' && !installed() && !localStorage.getItem('practice-noinstall') ? `<div class="myinst"><button class="grow" data-act="myinst">📲 <b>Put this app on your home screen</b><small>One tap to check in, and you stay signed in.</small></button><button data-act="noinst" aria-label="Hide">✕</button></div>` : ''}
     ${user.role === 'athlete' ? `<a class="todaybar" href="#/matches/new"><span class="tb-ic">🎥</span><span class="grow"><b>Review a match</b><span class="small">Rate yourself, talk it through, add the video</span></span><span class="tb-go">›</span></a>` : ''}
     ${todays.length ? `<div class="section-title">Today</div><div class="plist">${todays.map(prow).join('')}</div>` : ''}
     <div class="section-title">${coach ? 'Saved practices' : 'Practices'}</div>
@@ -253,6 +255,13 @@ async function viewHome() {
     ${coach ? `<div class="section-title">Start from a template</div>
       <div class="tplrow">${TEMPLATES.map(tp => `<a class="tpl2" href="#/new/${tp.key}"><i style="background:${tp.accent}"></i><span><b>${esc(tp.name)}</b><small>${esc(tp.blurb)}</small></span></a>`).join('')}</div>` : ''}
     <a class="roomlink" href="#/room"><span class="q3-ic" style="--c:#facc15">📺</span><span class="grow"><b>Room TV display</b><small>Open on the wrestling-room TV. It switches on by itself when practice starts.</small></span><span class="muted">›</span></a>`;
+  $('[data-act=noinst]')?.addEventListener('click', () => { localStorage.setItem('practice-noinstall', '1'); $('.myinst')?.remove(); });
+  $('[data-act=myinst]')?.addEventListener('click', () => {
+    if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; }); return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    modal({ title: 'Add to your home screen', body: `<div class="small" style="line-height:1.6">${ios ? 'Open this site in <b>Safari</b>, tap <b>Share ⬆</b>, then <b>Add to Home Screen</b>.' : 'In <b>Chrome</b>, tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.'}</div>` });
+  });
+  if (user.role === 'athlete') import('./mytoday.js').then(m => m.todayCard($('#mytoday'), user)).catch(() => {});
   bindRows();
   const pr = $('[data-act=pickrun]'); if (pr) pr.onclick = () => pickToRun(active);
 }

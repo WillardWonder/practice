@@ -152,10 +152,22 @@ service cloud.firestore {
       allow read: if isStaff() || (isMember() && resource.data.get('uid', '') == request.auth.uid);
       allow write: if isCoach() && (request.resource == null || (request.resource.data.first is string && request.resource.data.last is string));
     }
+    // A wrestler can read and pre-fill her own day (fuel, goal, did-I-hit-it) from her phone,
+    // but never her weight or whether she's here: only the scale (coach / tablet) sets those.
+    function sameOrMissing(k) {
+      return resource == null ? !(k in request.resource.data)
+        : request.resource.data.get(k, null) == resource.data.get(k, null);
+    }
     match /weighins/{id} {
-      allow read: if isCoach();
+      allow read: if isCoach() || (isMember() && resource.data.get('athleteUid', '') == request.auth.uid);
       allow write: if isCoach() && (request.resource == null || (request.resource.data.athleteId is string
                     && (!('weight' in request.resource.data) || (request.resource.data.weight is number && request.resource.data.weight > 0 && request.resource.data.weight < 500))));
+      allow create, update: if role() == 'athlete'
+                    && request.resource.data.athleteUid == request.auth.uid
+                    && (resource == null || resource.data.get('athleteUid', '') == request.auth.uid)
+                    && isMyAthlete(request.resource.data.athleteId)
+                    && id == request.resource.data.date + '_' + request.resource.data.athleteId
+                    && sameOrMissing('weight') && sameOrMissing('here') && sameOrMissing('absent');
     }
     match /teamgoals/{id} {
       allow read: if isMember();
@@ -183,7 +195,8 @@ service cloud.firestore {
       allow delete: if isCoach() || (role() == 'athlete' && resource.data.athleteUid == request.auth.uid);
     }
     match /settings/{id} {
-      allow read: if isStaff();
+      // Wrestlers can read a team's check-in setup (fuel / goals on or off), one doc at a time.
+      allow read: if isStaff() || (isMember() && id.matches('team-.*'));
       allow write: if isCoach();
     }
     match /profiles/{id} {

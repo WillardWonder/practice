@@ -97,6 +97,7 @@ const local = {
   async list(col, ...where) { return Object.values((localDb()[col]) || {}).filter(d => where.every(([f, op, v]) => op === '==' ? d[f] === v : op === '>=' ? d[f] >= v : op === '<=' ? d[f] <= v : true)); },
   async put(col, id, data) { firestoreShapeCheck(data); const db = localDb(); db[col] ||= {}; id ||= newId(); db[col][id] = JSON.parse(JSON.stringify({ ...data, id, updatedAt: now() })); saveLocal(db); return id; },
   async del(col, id) { const db = localDb(); delete (db[col] || {})[id]; saveLocal(db); },
+  async getOne(col, id) { const d = (localDb()[col] || {})[id]; return d ? JSON.parse(JSON.stringify(d)) : null; },
   async listAliases() { return Object.values(localDb().aliases || {}); },
   async saveAlias(phrase, drillId) { const db = localDb(); db.aliases ||= {}; const k = phrase.toLowerCase().trim(); db.aliases[k] = { phrase: k, drillId, at: now() }; saveLocal(db); },
   async listExamples() { return Object.values(localDb().examples || {}).sort((a, b) => b.at - a.at).slice(0, 60); },
@@ -278,6 +279,8 @@ const fb = {
     return id;
   },
   async del(col, id) { await this.m.deleteDoc(this.m.doc(this.db, col, id)); },
+  // One document, or null if it doesn't exist (or this login can't read it).
+  async getOne(col, id) { try { const x = await this.m.getDoc(this.m.doc(this.db, col, id)); return x.exists() ? { id: x.id, ...x.data() } : null; } catch (e) { return null; } },
   async listAliases() { return this._list(await this.m.getDocs(this.m.collection(this.db, 'aliases'))); },
   async saveAlias(phrase, drillId) { const k = phrase.toLowerCase().trim().replace(/[\/#?]/g, ' ').slice(0, 100); if (!k) return;
     await this.m.setDoc(this.m.doc(this.db, 'aliases', k), { phrase: k, drillId, by: this.user.uid, at: now() }); },

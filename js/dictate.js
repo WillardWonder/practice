@@ -76,6 +76,8 @@ async function getModel() {
   modelCache = { ai, inst: ai.getAI(store.app, { backend: new ai.GoogleAIBackend() }) };
   return modelCache;
 }
+// Also used by match reviews (talk-first).
+export async function aiJSON(prompt) { return generate(prompt); }
 async function generate(prompt) {
   const { ai, inst } = await getModel();
   let lastErr;

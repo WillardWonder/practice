@@ -824,3 +824,35 @@ body.onesite .sitepick { display: none !important; }
 .mrbar em { font-style: normal; color: var(--muted); text-align: right; }
 .mrseg button[data-v="W"].on { background: rgba(34,197,94,.25); color: #86efac; }
 .mrseg button[data-v="L"].on { background: rgba(239,68,68,.22); color: #fca5a5; }
+/* Shared goal screens: last goal, try again, yes/no */
+.tab-lastbox { margin: 4px 0 12px; padding: 12px 14px; border-radius: 16px; background: rgba(250,204,21,.07); border: 1px solid rgba(250,204,21,.3); }
+.tab-yn { display: flex; gap: 8px; margin-top: 10px; }
+.tab-yn button { flex: 1; padding: 13px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 17px; font-weight: 800; cursor: pointer; }
+.tab-yn button:first-child { border-color: rgba(34,197,94,.6); }
+.tab-again { display: block; width: 100%; text-align: left; margin: 0 0 14px; padding: 14px 16px; border-radius: 16px; border: 2px solid var(--green); background: rgba(34,197,94,.12); color: var(--text); font-size: 18px; cursor: pointer; }
+.tab-again small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.tab-lastw { text-align: center; color: var(--muted); font-weight: 700; margin: -4px 0 6px; min-height: 1.2em; }
+/* Wrestler's phone: Today card + check-in */
+.mycard { margin: 0 0 14px; padding: 14px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); display: grid; gap: 10px; }
+.mycard-h { font-size: 12px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); }
+.mybig { display: flex; gap: 12px; align-items: center; padding: 16px; border-radius: 16px; background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; text-decoration: none; }
+.mybig > span { font-size: 30px; font-weight: 900; }
+.mybig b { display: block; font-size: 19px; } .mybig small { opacity: .9; font-size: 13.5px; }
+.myrow { padding: 10px 12px; border-radius: 12px; background: #0d1428; font-weight: 700; font-size: 14.5px; }
+.myrow.ok { color: #86efac; } .myrow a { color: var(--gold); margin-left: 6px; }
+.mygoal { margin-top: 4px; color: var(--text); font-weight: 600; font-size: 14px; }
+.myflow .tab-step { padding: 4px 0 90px; }
+.myflow .tab-hi { font-size: 26px; }
+.myflow .tab-pick { grid-template-columns: 1fr; }
+.myflow .tab-pick button { font-size: 17px; padding: 14px 16px; }
+.myflow .tab-sentence { font-size: 17px; }
+.myflow .tab-fuel button span { font-size: 34px; }
+.myflow .tab-actions { margin-top: 16px; }
+.mrsave { position: sticky; bottom: var(--navh, 0px); padding: 10px 0; background: linear-gradient(transparent, var(--bg) 35%); z-index: 3; }
+.mrtalk { border-color: rgba(59,130,246,.45); }
+@media (max-width: 760px) { :root { --navh: calc(62px + env(safe-area-inset-bottom)); } }
+.myinst { display: flex; gap: 6px; margin: -4px 0 14px; }
+.myinst button { border: 1px dashed var(--line); background: transparent; color: var(--text); border-radius: 14px; padding: 10px 12px; text-align: left; cursor: pointer; font-size: 14px; }
+.myinst button small { display: block; color: var(--muted); font-size: 12.5px; }
+.myinst button:last-child { flex: none; width: 44px; text-align: center; color: var(--muted); }
+.hero.hero-sm { padding: 14px 16px; } .hero.hero-sm h1 { font-size: 20px; } .hero.hero-sm .motto { display: none; }

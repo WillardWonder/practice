@@ -8,7 +8,7 @@ import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows,
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, isGirl, teamById, memberFields } from './teams.js';
-import { FUEL, fuelPatch, PRESETS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
+import { todayMoves, mountFuel, mountQuickGoal, goalLine } from './goalkit.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -61,8 +61,9 @@ export async function viewTablet(app) {
   };
   const save = async (id, patch) => {
     const docId = `${today()}_${id}`;
-    const cur = recOf(id) || { athleteId: id, date: today() };
-    const next = { ...cur, ...patch, athleteId: id, date: today() };
+    const cur = (await store.getOne('weighins', docId)) || recOf(id) || { athleteId: id, date: today() }; // her phone check-in may be newer
+    const ath = athletes.find(x => x.id === id);
+    const next = { ...cur, ...patch, athleteId: id, date: today(), ...(ath?.uid ? { athleteUid: ath.uid } : {}) };
     ['id', 'updatedAt', 'by', 'absent', 'checkedIn'].forEach(k => delete next[k]);
     Object.keys(next).forEach(k => next[k] === undefined && delete next[k]);
     await store.put('weighins', docId, next);
@@ -113,9 +114,11 @@ export async function viewTablet(app) {
     $('#tbody').innerHTML = `<div class="tab-step">
       <h1 class="tab-hi">Hi ${esc(a.first)}!</h1><div class="tab-sub">Step on the scale, then type your weight.</div>
       <div class="tab-wt" id="tw"><span class="ph">0</span><small>lbs</small></div>
+      <div class="tab-lastw" id="tlast"></div>
       <div class="tab-warn hidden" id="twarn"></div>
       <div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
       <div class="tab-actions"><button class="tab-btn ghost" data-back>← Not me</button><button class="tab-btn go" data-next disabled>Next ✓</button></div></div>`;
+    Promise.resolve(prev).then(p => { const el = $('#tlast'); if (el && p) el.textContent = `Last time: ${p} lbs`; }).catch(() => {});
     const show = () => { $('#tw').innerHTML = `${val ? esc(val) : '<span class="ph">0</span>'}<small>lbs</small>`; const n = parseFloat(val); $('[data-next]').disabled = !(n >= 40 && n <= 400); $('#twarn').classList.add('hidden'); };
     let warned = false;
     $('#tbody').onclick = async (e) => {
@@ -177,8 +180,10 @@ export async function viewTablet(app) {
       if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); } }
     afterPhoto(a);
   }
-  function afterPhoto(a) { if (T.fuel) return fuelStep(a); afterFuel(a); }
-  function afterFuel(a) { if (T.quickGoals) return quickGoal(a); if (T.goals) return feel(a); thanks(a); }
+  // Fuel and goal she already did on her phone today are skipped: the scale line only takes her weight.
+  const didFuel = (a) => !!recOf(a.id)?.fuel, didGoal = (a) => recOf(a.id)?.goal?.date === today();
+  function afterPhoto(a) { if (T.fuel && !didFuel(a)) return fuelStep(a); afterFuel(a); }
+  function afterFuel(a) { if (didGoal(a)) return thanks(a); if (T.quickGoals) return quickGoal(a); if (T.goals) return feel(a); thanks(a); }
 
   // ---- 3. Feel + word (optional)
   function feel(a) {
@@ -208,93 +213,22 @@ export async function viewTablet(app) {
   }
   const $$t = (s) => [...document.querySelectorAll('#tbody ' + s)];
 
-  // ---- 3a. Fuel check: tap everything you ate or drank since last practice
+  // ---- 3a. Fuel check (skipped if she already did it on her phone today)
   function fuelStep(a) {
     idle(40000);
-    const r = recOf(a.id) || {}; let f = r.feel || 0;
-    const on = new Set(Object.entries(r.fuel || {}).filter(([, v]) => v).map(([k]) => k));
-    const askFeel = T.goals || T.quickGoals;
-    $('#tbody').innerHTML = `<div class="tab-step">
-      <h1 class="tab-hi">You're in, ${esc(a.first)}! ✓</h1>
-      ${askFeel ? `<div class="tab-sub">How do you feel today?</div><div class="tab-faces">${FACES.map((x, i) => `<button data-f="${i + 1}" class="${f === i + 1 ? 'on' : ''}">${x}</button>`).join('')}</div>` : ''}
-      <div class="tab-sub" style="margin-top:${askFeel ? 22 : 4}px">Since last practice, did you have… <b>tap all that apply</b></div>
-      <div class="tab-fuel">${FUEL.map(([k, i, l]) => `<button data-fu="${k}" class="${on.has(k) ? 'on' : ''}"><span>${i}</span>${l}</button>`).join('')}</div>
-      <div class="tab-actions"><button class="tab-btn ghost" data-skip>Skip</button><button class="tab-btn go" data-done>Next ›</button></div></div>`;
-    $('#tbody').onclick = async (e) => {
-      idle(40000);
-      const fb = e.target.closest('[data-f]'); if (fb) { f = +fb.dataset.f; $$t('[data-f]').forEach(x => x.classList.toggle('on', x === fb)); return; }
-      const ub = e.target.closest('[data-fu]'); if (ub) { const k = ub.dataset.fu; on.has(k) ? on.delete(k) : on.add(k); ub.classList.toggle('on', on.has(k)); return; }
-      if (e.target.closest('[data-skip]')) return afterFuel(a);
-      if (e.target.closest('[data-done]')) { await save(a.id, { ...fuelPatch(on), ...(f ? { feel: f } : {}) }).catch(() => {}); afterFuel(a); }
-    };
+    mountFuel($('#tbody'), { title: `You're in, ${esc(a.first)}! ✓`, askFeel: T.goals || T.quickGoals, rec: recOf(a.id), onTap: () => idle(40000),
+      onSkip: () => afterFuel(a), onDone: async (patch) => { await save(a.id, patch).catch(() => {}); afterFuel(a); } });
   }
-
-  // ---- 3b. Quick goal: tap word → what → (move) → how → when. No typing.
+  // ---- 3b. Quick goal: tap word → what → (move) → how → when. "Same goal" = one tap.
   async function quickGoal(a) {
     idle(45000);
-    const r = recOf(a.id) || {};
-    const g = { word: r.goal?.word || '', what: '', measure: '', when: '' };
-    let preset = null, move = '', step = 'word', last = null, met = null;
     if (!movesCache) movesCache = await todayMoves(C.site).catch(() => []);
-    const moves = moveChoices(movesCache);
+    let last = null;
     try { last = (await store.list('weighins', ['athleteId', '==', a.id])).filter(x => x.date < today() && x.goal?.what).sort((x, y) => y.date.localeCompare(x.date))[0] || null; } catch (e) {}
-    if (last && last.met === undefined) step = 'met';
-    const sentence = () => {
-      if (!g.word) return 'Today I will…';
-      const what = preset ? fill(preset.t, move || (needsMove(preset) ? '___' : '')) : '___';
-      return `Today I will be <b>${g.word.toLowerCase()}</b>: I will ${esc(what)}${g.measure ? ', ' + esc(g.measure) : ''}${g.when ? ', ' + esc(g.when) : ''}.`;
-    };
-    const big = (items, attr) => `<div class="tab-pick">${items.map(([v, l, sub]) => `<button data-${attr}="${esc(v)}"><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
-    const cap = (x) => x[0].toUpperCase() + x.slice(1);
-    const hist = []; // steps she has been on, for Back
-    const go = (next) => { hist.push(step); step = next; draw(); };
-    // After the move: skip "how many" / "when" when there is only one choice.
-    const afterMove = () => { if (preset.how.length === 1) { g.measure = preset.how[0]; return afterHow(); } go('how'); };
-    const afterHow = () => { if (preset.whens.length === 1) { g.when = preset.whens[0]; return go('done'); } go('when'); };
-    const back = () => {
-      step = hist.pop() || 'word';
-      if (step === 'word') { preset = null; move = ''; g.measure = ''; g.when = ''; }
-      if (step === 'what') { preset = null; move = ''; g.measure = ''; g.when = ''; }
-      if (step === 'move') { move = ''; g.measure = ''; g.when = ''; }
-      if (step === 'how') { g.measure = ''; g.when = ''; }
-      if (step === 'when') g.when = '';
-      draw();
-    };
-    const draw = () => {
-      idle(45000);
-      let body = '';
-      if (step === 'met') body = `<div class="tab-sub">Your last goal:</div><div class="tab-last">${esc(last.goal.word ? last.goal.word.toUpperCase() + ': ' : '')}${esc(last.goal.what)}${last.goal.measure ? ', ' + esc(last.goal.measure) : ''}${last.goal.when ? ', ' + esc(last.goal.when) : ''}</div>
-        <div class="tab-sub" style="margin-top:14px">Did you hit it?</div>${big([['1', '✓ Yes'], ['0', 'Not yet']], 'met')}`;
-      if (step === 'word') body = `<div class="tab-sub">Pick your word for today</div>${big(Object.keys(PRESETS).map(w => [w, w, WORD_SUB[w]]), 'w')}`;
-      if (step === 'what') body = `<div class="tab-sub">What will you do?</div>${big(PRESETS[g.word].map((p, i) => [i, needsMove(p) ? esc(fill(p.t, '\u0001')).replace('\u0001', '<i>a move</i>') : esc(p.t)]), 'p')}`;
-      if (step === 'move') body = `<div class="tab-sub">Which move?${movesCache.length ? ' <span class="muted">⭐ = in today\'s practice</span>' : ''}</div>${big(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'mv')}`;
-      if (step === 'how') body = `<div class="tab-sub">How many / how often?</div>${big(preset.how.map(h => [h, esc(cap(h))]), 'h')}`;
-      if (step === 'when') body = `<div class="tab-sub">When?</div>${big(preset.whens.map(w => [w, esc(cap(w))]), 'wh')}`;
-      if (step === 'done') body = `<div class="tab-sub">That's your goal. Go get it! 💪</div>`;
-      $('#tbody').innerHTML = `<div class="tab-step tab-goalstep">
-        <h1 class="tab-hi">${step === 'met' ? `Hey ${esc(a.first)}!` : 'Your goal today'}</h1>
-        ${step !== 'met' ? `<div class="tab-sentence">${sentence()}</div>` : ''}
-        ${body}
-        <div class="tab-actions">${hist.length ? '<button class="tab-btn ghost" data-back>‹ Back</button>' : ''}<button class="tab-btn ghost" data-skip>Skip</button>${step === 'done' ? '<button class="tab-btn go" data-done>Done ✓</button>' : ''}</div></div>`;
-    };
-    draw();
-    $('#tbody').onclick = async (e) => {
-      const t = (sel) => e.target.closest(sel);
-      if (t('[data-skip]')) return thanks(a);
-      if (t('[data-back]')) return back();
-      if (t('[data-met]')) { met = t('[data-met]').dataset.met === '1'; const { id, updatedAt, by, ...rest } = last; store.put('weighins', last.id, { ...rest, met }).catch(() => {}); step = 'word'; return draw(); }
-      if (t('[data-w]')) { g.word = t('[data-w]').dataset.w; return go('what'); }
-      if (t('[data-p]')) { preset = PRESETS[g.word][+t('[data-p]').dataset.p]; if (needsMove(preset)) return go('move'); return afterMove(); }
-      if (t('[data-mv]')) { move = t('[data-mv]').dataset.mv; return afterMove(); }
-      if (t('[data-h]')) { g.measure = t('[data-h]').dataset.h; return afterHow(); }
-      if (t('[data-wh]')) { g.when = t('[data-wh]').dataset.wh; return go('done'); }
-      if (t('[data-done]')) {
-        await save(a.id, { goal: { word: g.word, what: fill(preset.t, move), measure: g.measure, when: g.when, date: today(), quick: true } }).catch(() => {});
-        thanks(a);
-      }
-    };
+    mountQuickGoal($('#tbody'), { first: a.first, last, moves: movesCache, onTap: () => idle(45000), onSkip: () => thanks(a),
+      onMet: (met) => { const { id, updatedAt, by, ...rest } = last; store.put('weighins', last.id, { ...rest, met }).catch(() => {}); },
+      onSave: async (goal) => { await save(a.id, { goal: { ...goal, date: today() } }).catch(() => {}); thanks(a); } });
   }
-  const WORD_SUB = { Consistent: 'same good habit every rep', Persistent: 'keep going when it doesn\'t work', Resilient: 'bounce back after a mistake', Relentless: 'nonstop effort and pace', Respectful: 'partners, coaches, the room' };
 
   // ---- 4. Thanks → back to names
   function thanks(a) {

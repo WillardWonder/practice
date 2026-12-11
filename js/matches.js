@@ -4,6 +4,7 @@ import { esc, $, toast, modal, confirmBox } from './ui.js';
 import { store, can } from './store.js';
 import { listTeams, inTeam } from './teams.js';
 import { WORDS } from './roster.js';
+import { parseMatchTalk } from './matchtalk.js';
 
 export const RATINGS = [
   ['aggression', 'Aggression', 'Pressure, attacking first, never backing up'],
@@ -22,6 +23,16 @@ const fmtDate = (d) => d ? new Date(d + 'T12:00').toLocaleDateString([], { weekd
 const full = (a) => a ? `${a.first} ${a.last}`.trim() : '';
 const goodUrl = (u) => /^https?:\/\/\S+$/i.test((u || '').trim());
 const clean = (r) => { const { id, updatedAt, by, ...rest } = r; return rest; };
+
+async function aiFillMatch(text) {
+  const { aiJSON } = await import('./dictate.js');
+  return aiJSON(`A high school girl wrestler talked about her match. Pull out the facts and split her words. Reply with JSON only:
+{"event":"meet or tournament name or empty","opponent":"opponent's name or empty","oppSchool":"opponent's school or empty","result":"W or L or empty",
+"method":"one of Pin, Tech fall, Major, Decision, Forfeit, Injury / DQ, or empty","score":"like 7-3, or pin time like 1:42, or empty",
+"wentWell":"what went well, in her own words, first person, 1-3 sentences","workOn":"what she needs to work on, first person, 1-3 sentences"}
+Use only what she said. Do not invent names or numbers.
+What she said: ${JSON.stringify(text)}`);
+}
 
 // The roster entry linked to this login (wrestler accounts only).
 export async function myAthlete(user) {
@@ -86,6 +97,12 @@ function editReview(main, user, r, athlete, athletes, teams) {
   main.innerHTML = `<div class="page-head"><div><h1>${r ? 'Match review' : 'Review a match'}</h1>${athlete ? `<div class="muted small">${esc(full(athlete))}</div>` : ''}</div><a class="btn ghost sm" href="#/matches">← Back</a></div>
     <div class="stack mrform">
       ${coach && !r ? `<label class="field"><span class="tiny">Wrestler</span><select class="input" data-f="athleteId"><option value="">Pick a wrestler</option>${roster.map(a => `<option value="${a.id}" ${R.athleteId === a.id ? 'selected' : ''}>${esc(full(a))}</option>`).join('')}</select></label>` : ''}
+      <div class="card stack mrtalk">
+        <div class="row between" style="gap:10px;flex-wrap:wrap;align-items:center"><div><b>🎤 Just tell me about the match</b><div class="small muted">Who, where, how it went, what went well, what to fix. I'll fill in the form.</div></div>
+          <button type="button" class="btn primary" data-talk>🎤 Talk</button></div>
+        <textarea class="input hidden" id="mrsay" rows="4" placeholder="e.g. I beat Jane Doe from Wausau East 7-3 at the Merrill Invite. My high crotch was working but I got stuck on bottom in the second."></textarea>
+        <button type="button" class="btn go hidden" data-fill>✨ Fill in the form</button>
+      </div>
       <div class="card stack">
         <div class="tiny" style="color:var(--gold)">1. The match</div>
         <div class="grid2">
@@ -117,7 +134,7 @@ function editReview(main, user, r, athlete, athletes, teams) {
         <div class="tiny" style="color:var(--gold)">💬 Coach's comment</div>
         ${coach ? `${area('coachComment', '', 'What you saw, what to work on next.', 3)}` : (R.coachComment ? `<div class="mrcoach">${esc(R.coachComment)}<div class="tiny muted" style="margin-top:6px">${esc(R.coachBy || 'Coach')}</div></div>` : '<div class="small muted">Your coach can add a comment here after you save.</div>')}
       </div>
-      <div class="row between" style="gap:8px">${r && (coach || r.uid === user.uid) ? '<button class="btn danger ghost" data-act="del">Delete</button>' : '<span></span>'}<button class="btn primary lg" data-act="save">Save review</button></div>
+      <div class="row between mrsave" style="gap:8px">${r && (coach || r.uid === user.uid) ? '<button class="btn danger ghost" data-act="del">Delete</button>' : '<span></span>'}<button class="btn primary lg" data-act="save">Save review</button></div>
     </div>`;
 
   const stopMic = () => { if (rec) { rec.stop(); rec = null; } main.querySelectorAll('[data-mic]').forEach(b => { b.classList.remove('on'); b.textContent = '🎤 Talk'; }); };
@@ -126,6 +143,34 @@ function editReview(main, user, r, athlete, athletes, teams) {
     if (st) { const box = st.parentElement, k = box.dataset.k, n = +st.dataset.n; R.ratings[k] = R.ratings[k] === n ? 0 : n; box.outerHTML = stars(k); return; }
     const pk = e.target.closest('[data-pick] [data-v]');
     if (pk) { const box = pk.closest('[data-pick]'), f = box.dataset.pick; R[f] = R[f] === pk.dataset.v ? '' : pk.dataset.v; box.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === R[f])); return; }
+    if (e.target.closest('[data-talk]')) {
+      const b = e.target.closest('[data-talk]'), ta = main.querySelector('#mrsay');
+      ta.classList.remove('hidden'); main.querySelector('[data-fill]').classList.remove('hidden');
+      if (b.classList.contains('on')) { stopMic(); b.classList.remove('on'); b.textContent = '🎤 Talk'; return; }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { ta.focus(); return toast('Type it here, or use the mic key on your keyboard', 'info'); }
+      stopMic(); const before = ta.value.trim(); const { listen } = await import('./voicecheck.js');
+      b.classList.add('on'); b.textContent = '■ Done talking';
+      rec = listen({ onText: (t) => { ta.value = (before ? before + ' ' : '') + t; }, onEnd: () => { b.classList.remove('on'); b.textContent = '🎤 Talk'; rec = null; } });
+      return;
+    }
+    if (e.target.closest('[data-fill]')) {
+      stopMic(); const fb = e.target.closest('[data-fill]'), text = main.querySelector('#mrsay').value.trim();
+      if (!text) return toast('Talk or type about the match first', 'error');
+      fb.disabled = true; fb.textContent = '✨ Filling in…';
+      let got = null; try { got = await aiFillMatch(text); } catch (err) { got = null; }
+      got = { ...parseMatchTalk(text), ...Object.fromEntries(Object.entries(got || {}).filter(([, v]) => typeof v === 'string' && v.trim())) };
+      if (got.result && !['W', 'L'].includes(got.result)) delete got.result;
+      if (got.method && !METHODS.includes(got.method)) delete got.method;
+      ['event', 'opponent', 'oppSchool', 'result', 'method', 'score', 'wentWell', 'workOn'].forEach(k => { if (got[k] && !R[k]) R[k] = String(got[k]).slice(0, 600); });
+      if (!R.reflection) R.reflection = text;
+      main.querySelectorAll('[data-f]').forEach(i => { if (R[i.dataset.f] && !i.value) i.value = R[i.dataset.f]; });
+      ['result', 'method'].forEach(f => main.querySelectorAll(`[data-pick="${f}"] [data-v]`).forEach(x => x.classList.toggle('on', x.dataset.v === R[f])));
+      fb.disabled = false; fb.textContent = '✨ Fill in the form';
+      toast('Filled in. Check it, then rate yourself below.', 'success');
+      main.querySelector('.mrrate')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const mb = e.target.closest('[data-mic]');
     if (mb) {
       if (mb.classList.contains('on')) return stopMic();

@@ -5,7 +5,7 @@ import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, teamsOf, withTeam, words, isGirl, genderFor, teamById, memberFields, MAIN } from './teams.js';
-import { FUEL, fuelPatch, fuelIcons, PRESETS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
+import { FUEL, fuelPatch, fuelIcons, PRESETS, needsMove, fill, todayMoves, moveChoices, goalLine } from './goalkit.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -288,7 +288,10 @@ export async function viewWeighIn(main, user) {
   const prevW = (id) => recs.filter(w => w.athleteId === id && w.date < wDate && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date))[0];
   const prevGoal = (id) => recs.filter(w => w.athleteId === id && w.date < wDate && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date))[0];
   const saveRec = async (id, patch) => {
-    const cur = recOf(id) || { athleteId: id, date: wDate };
+    // Read the saved copy first: she may have done her fuel and goal on her phone since this page loaded.
+    const fresh = await store.getOne('weighins', `${wDate}_${id}`);
+    const cur = fresh || recOf(id) || { athleteId: id, date: wDate };
+    const ath = athletes.find(x => x.id === id); if (ath?.uid) patch = { ...patch, athleteUid: ath.uid };
     const next = { ...cur, ...patch }; delete next.id; delete next.updatedAt; delete next.by; delete next.checkedIn;
     Object.keys(next).forEach(k => next[k] === undefined && delete next[k]);
     const docId = `${wDate}_${id}`;
@@ -463,6 +466,12 @@ export async function viewWeighIn(main, user) {
     if (b.dataset.act === 'goal') openGoal(a);
   };
   draw();
+  // Pick up girls who did their fuel and goal on their phone (and other coaches' check-ins) while this page is open.
+  const poll = setInterval(async () => {
+    if (!document.body.contains(main.querySelector('#win'))) return clearInterval(poll);
+    if (document.querySelector('.overlay') || document.activeElement?.matches('input, textarea')) return;
+    try { const fresh = await store.list('weighins', ['date', '==', wDate]); fresh.forEach(r => { const k = recs.findIndex(x => x.id === r.id); if (k >= 0) recs[k] = r; else recs.push(r); }); draw(); } catch (e) {}
+  }, 30000);
   if (window.innerWidth > 760) $('#wq').focus();
 }
 const diffHTML = (d) => { d = Math.round(d * 10) / 10; return d === 0 ? '<span class="small muted">±0</span>' : `<span class="small ${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}</span>`; };
@@ -479,7 +488,8 @@ function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
   const Q = { p: null, move: '' }; // quick-goal picks
   const moves = moveChoices(opts.moves || []);
   const chipRow = (items, act, cur) => `<div class="qg-pick">${items.map(([v, l]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
-  const quickHtml = () => !g.word ? '<div class="small muted">Pick a word first.</div>' : `
+  const sameBtn = pg?.goal?.what ? `<button class="chip" data-act="qsame" style="text-align:left">↻ ${pg.met === false ? 'Try again' : 'Same as last time'}: ${esc(goalLine(pg.goal))}</button>` : '';
+  const quickHtml = () => !g.word ? `${sameBtn}<div class="small muted">${sameBtn ? 'Or pick a word.' : 'Pick a word first.'}</div>` : `
       <div><div class="tiny" style="margin-bottom:6px">2. What will you do?</div>${chipRow(PRESETS[g.word].map((p, i) => [String(i), esc(fill(p.t, needsMove(p) ? '…' : ''))]), 'qp', Q.p === null ? '' : String(Q.p))}</div>
       ${Q.p !== null && needsMove(PRESETS[g.word][Q.p]) ? `<div><div class="tiny" style="margin-bottom:6px">Which move?${opts.moves?.length ? ' (⭐ = in today\'s practice)' : ''}</div>${chipRow(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'qm', Q.move)}</div>` : ''}
       ${Q.p !== null ? `<div><div class="tiny" style="margin-bottom:6px">3. How many / how often?</div>${chipRow(PRESETS[g.word][Q.p].how.map(h => [h, esc(h)]), 'qh', g.measure)}</div>
@@ -518,6 +528,7 @@ function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
       if (act === 'fuel') { const k = el.dataset.k; fuelOn.has(k) ? fuelOn.delete(k) : fuelOn.add(k); el.classList.toggle('on', fuelOn.has(k)); }
       if (act === 'qp') { Q.p = +el.dataset.v; Q.move = ''; const P = PRESETS[g.word][Q.p]; g.measure = P.how.length === 1 ? P.how[0] : ''; g.when = P.whens.length === 1 ? P.whens[0] : ''; setWhat(); refresh(); }
       if (act === 'qm') { Q.move = el.dataset.v; setWhat(); refresh(); }
+      if (act === 'qsame') { Object.assign(g, { word: pg.goal.word || '', what: pg.goal.what, measure: pg.goal.measure || '', when: pg.goal.when || '' }); Q.p = null; on('.chip.word', wrap.querySelector(`.chip.word[data-w="${g.word}"]`)); refresh(); m.el.querySelector('#qg').innerHTML = `<div class="small" style="color:#86efac">✓ Same goal as last time</div>`; }
       if (act === 'qh') { g.measure = el.dataset.v; refresh(); }
       if (act === 'qw') { g.when = el.dataset.v; refresh(); }
       if (act === 'met') { met = el.dataset.v === '1'; on('[data-act=met]', el); }
