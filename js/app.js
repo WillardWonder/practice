@@ -749,7 +749,7 @@ var sitesCache = null;
 function isSimple() { return !!user && (user.prefs?.mode ? user.prefs.mode === 'simple' : !can(user, 'admin')); }
 // A coach with a home building who doesn't work at others never sees building choices.
 window.addEventListener('teams-changed', () => { listTeams(true).then(x => { sitesCache = x; applyModes(); }).catch(() => {}); });
-function myTeamName() { const t = (sitesCache || []).find(x => x.id === user?.prefs?.site); return t && t.gender !== 'girls' ? t.name : TEAM_NAME; }
+function myTeamName() { const t = (sitesCache || []).find(x => x.id === user?.prefs?.site); return t && (t.gender !== 'girls' || !t.auto) ? t.name : TEAM_NAME; }
 function oneSite() { return !sitesCache || sitesCache.length <= 1 || !!(user?.prefs?.site && sitesCache.some(x => x.id === user.prefs.site) && !user.prefs?.multiSite); }
 function applyModes() {
   document.body.classList.toggle('simple', !!isSimple());

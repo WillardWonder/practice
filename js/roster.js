@@ -5,6 +5,7 @@ import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, teamsOf, withTeam, words, isGirl, genderFor, teamById, memberFields, MAIN } from './teams.js';
+import { FUEL, fuelPatch, fuelIcons, PRESETS, WHENS, needsMove, fill, todayMoves, FALLBACK_MOVES } from './goalkit.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -158,7 +159,7 @@ function teamFields(w, base, teams) {
 
 function editAthlete(a, sites, weights, done) {
   const hist = a ? weights.filter(w => w.athleteId === a.id && typeof w.weight === 'number').sort((x, y) => y.date.localeCompare(x.date)) : [];
-  const goals = a && teamCfg((sites.find(t => inTeam(a, t.id)) || {}).id || teamsOf(a)[0]).goals ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
+  const goals = a && teamCfg((sites.find(t => inTeam(a, t.id)) || {}).id || teamsOf(a)[0]).goalsOn ? weights.filter(w => w.athleteId === a.id && w.goal?.what).sort((x, y) => y.date.localeCompare(x.date)) : [];
   const absent = 0;
   modal({ title: a ? full(a) : 'Add wrestler', body: athleteForm(a, sites, store.user) + (a ? `
       ${goals.length ? `<div class="tiny" style="margin:16px 0 6px">Practice goals · ${goals.filter(g => g.met === true).length} of ${goals.filter(g => g.met !== undefined).length} hit</div>
@@ -248,11 +249,11 @@ export function smartCheck(g) {
   const all = `${g.what || ''} ${g.measure || ''} ${g.when || ''}`.toLowerCase();
   const big = /\b(state|conference|season|win (every|all)|pin everyone|never|always|perfect|every match|undefeated|lose \d+ ?(lb|pounds)|make weight|varsity)\b/.test(all);
   return [
-    { k: 'R', label: 'Relevant: picked a focus word', ok: WORDS.includes(g.word) },
     { k: 'S', label: 'Specific: says exactly what she\'ll do', ok: (g.what || '').trim().split(/\s+/).length >= 3 },
     { k: 'M', label: 'Measurable: a number or a clear way to know', ok: /\d|\b(every|each|all|zero|no |none|twice|once|three|four|five|ten|times|reps|shots|goes)\b/.test((g.measure || '').toLowerCase()) },
-    { k: 'T', label: 'Time-bound: when in today\'s practice', ok: (g.when || '').trim().length >= 3 },
     { k: 'A', label: 'Achievable today (not a season goal)', ok: !big && !!(g.what || '').trim() },
+    { k: 'R', label: 'Relevant: picked a focus word', ok: WORDS.includes(g.word) },
+    { k: 'T', label: 'Time-bound: when in today\'s practice', ok: (g.when || '').trim().length >= 3 },
   ];
 }
 export const goalText = (g) => g && g.what ? `${g.word ? g.word.toUpperCase() + ': ' : ''}${g.what.trim()}${g.measure ? ', ' + g.measure.trim() : ''}${g.when ? ', ' + g.when.trim() : ''}.` : '';
@@ -278,7 +279,7 @@ export async function viewWeighIn(main, user) {
   let cfg = teamCfg(wSite);
   const team = teamById(sites, wSite !== 'all' ? wSite : user.prefs?.site) || (sites.length === 1 ? sites[0] : null), W = words(team);
   const kinds = () => cfg.sizes ? cfg.sizeKinds : [];
-  let tg = cfg.teamGoals || cfg.goals ? await teamGoals(wSite) : null, q = '';
+  let tg = cfg.teamGoals || cfg.goalsOn ? await teamGoals(wSite) : null, q = '';
   const list = () => athletes.filter(a => a.active !== false && inTeam(a, wSite));
   const recOf = (id, date = wDate) => recs.find(w => w.athleteId === id && w.date === date);
   const isIn = (id) => isHere(recOf(id));
@@ -351,7 +352,7 @@ export async function viewWeighIn(main, user) {
       || `<div class="small muted" style="grid-column:1/-1">${waiting.length ? 'No one matches.' : L.length ? '✓ Everyone is checked in.' : 'No one on the roster yet. Tap ＋ New girl.'}</div>`;
     $('#wint').classList.toggle('hidden', !inn.length);
     $('#win').innerHTML = inn.filter(match).map(a => { const r = recOf(a.id), p = prevW(a.id); const d = p && typeof r.weight === 'number' ? Math.round((r.weight - p.weight) * 10) / 10 : null;
-      const extra = cfg.goals ? [r.feel ? FACES[r.feel - 1] : '', r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ') : '';
+      const extra = [cfg.goalsOn && r.feel ? FACES[r.feel - 1] : '', cfg.fuel ? fuelIcons(r) : '', cfg.goalsOn && r.goal?.word ? esc(r.goal.word) : ''].filter(Boolean).join(' ');
       return `<div class="wrow" data-a="${a.id}" data-act="weigh">
         <div class="grow" style="min-width:0"><div class="an">${esc(a.first)} ${esc(a.last)}</div><div class="as">${cfg.boys && isGirl(a, team) && a.boysTeam === 'yes' ? '<span class="boystag">🤼 Boys</span> ' : ''}${cfg.boys && isGirl(a, team) && !boysAnswered(a) ? '<span class="szmiss">🤼 boys?</span> ' : ''}${kinds().length && needsSizes(a, kinds()) ? '<span class="szmiss">👕 sizes?</span> ' : ''}${d ? diffHTML(d) + ` <span class="muted">since ${fmtDate(p.date)}</span>` : ''}${extra ? ` ${extra}` : ''}${cfg.goals && flags(r) ? ' ' + flags(r) : ''}</div></div>
         <span class="wlock">${typeof r.weight === 'number' ? r.weight : '✓'}</span></div>`; }).join('');
@@ -368,7 +369,7 @@ export async function viewWeighIn(main, user) {
     ${multi(sites) ? `<select class="input input-sm sitepick" id="wst" style="margin-bottom:10px"><option value="all">All teams</option>${sites.map(s => `<option value="${s.id}" ${wSite === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}
     <div class="row between" style="gap:8px;margin-bottom:8px"><div class="small muted">${cfg.weigh ? 'Tap a name and enter the weight.' : 'Tap a name to check them in.'} Anyone not checked in is absent.</div>${sortSelect()}</div>
     <div class="kgrid" id="wwait"></div>
-    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to ${cfg.weigh ? 'fix a weight' : 'change'}${cfg.goals ? ' or add a goal' : ''}</span></div><div class="plist" id="win"></div>
+    <div class="section-title" id="wint">✓ Here <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap to ${cfg.weigh ? 'fix a weight' : 'change'}${cfg.goalsOn ? ' or add a goal' : cfg.fuel ? ' or add fuel' : ''}</span></div><div class="plist" id="win"></div>
     <div class="row wrap" style="gap:8px;margin-top:22px"><a class="btn ghost sm" href="#/checkins">◷ Check-in history</a><button class="btn ghost sm" id="wcsv">⬇ Export this day</button><a class="btn go sm" href="#/" style="margin-left:auto">Done → Today</a></div>`;
   $('#wq').oninput = (e) => { q = e.target.value; draw(); };
   bindSort(main, draw);
@@ -396,7 +397,7 @@ export async function viewWeighIn(main, user) {
         ${cfg.boys && isGirl(a, team) ? boysRow(a) : ''}
         <button class="btn go xl" data-act="wsave" style="width:100%">${isIn(a.id) ? '✓ Save' : '✓ Check in'}</button>
         <button class="btn hidden" data-act="wphoto">📷 Check in + tap her face in the team photo</button>
-        <button class="btn ghost ${cfg.goals ? '' : 'hidden'}" data-act="wmore">${isIn(a.id) ? '✓ Save + how she feels &amp; her goal' : '✓ Check in + how she feels &amp; her goal'} <span class="muted">(optional)</span></button>
+        <button class="btn ghost ${cfg.goalsOn || cfg.fuel ? '' : 'hidden'}" data-act="wmore">${isIn(a.id) ? '✓ Save + ' : '✓ Check in + '}${cfg.goalsOn ? 'feel, fuel &amp; goal' : 'fuel'} <span class="muted">(optional)</span></button>
         ${isIn(a.id) ? '<button class="btn ghost sm" data-act="wabs" style="color:#fca5a5">Undo check-in (she\'s not here)</button>' : ''}</div>`,
       onAction: async (act, el, w, close) => {
         if (act === 'wabs') { try { await saveRec(a.id, { weight: undefined, here: undefined }); close(); draw(); } catch (e) { toast(e.code || e.message, 'error'); } return; }
@@ -413,11 +414,11 @@ export async function viewWeighIn(main, user) {
     const inp = m.el.querySelector('#ww'); if (inp) { setTimeout(() => { inp.focus(); inp.select(); }, 60);
       inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-act=wsave]').click(); } }; }
   };
-  const openGoal = (a) => goalSheet(a, recOf(a.id), prevGoal(a.id), tg, async (goal, prevMet, pg, well) => {
+  const openGoal = async (a) => goalSheet(a, recOf(a.id), prevGoal(a.id), tg, async (goal, prevMet, pg, well) => {
     await saveRec(a.id, { ...(goal ? { goal } : {}), ...well, ...(prevMet !== null ? { prevMet } : {}) });
     if (pg && prevMet !== null) { const { id, updatedAt, by, ...rest } = pg; await store.put('weighins', pg.id, { ...rest, met: prevMet }).catch(() => {}); pg.met = prevMet; }
     draw();
-  });
+  }, { fuel: cfg.fuel, quick: cfg.quickGoals, goals: cfg.goalsOn, moves: cfg.quickGoals ? await todayMoves(wSite).catch(() => []) : [] });
   // New girl: added to the roster AND checked in, in one step.
   const newGirl = () => {
     const m = modal({ title: W.New, body: `<div class="stack">
@@ -468,18 +469,29 @@ export const FACES = ['😫', '🙁', '😐', '🙂', '😄'];
 const FACE_LABEL = ['Awful', 'Not great', 'OK', 'Good', 'Great'];
 const flags = (r) => !r ? '' : [(r.feel && r.feel <= 2) ? `<span class="flag">${FACES[r.feel - 1]} feeling ${FACE_LABEL[r.feel - 1].toLowerCase()}</span>` : '', (r.sleepHrs && r.sleepHrs <= 6) || r.sleepQ === 'Rough' ? `<span class="flag">😴 ${r.sleepHrs ? r.sleepHrs + 'h' : ''} ${r.sleepQ === 'Rough' ? 'rough sleep' : 'sleep'}</span>` : ''].join('');
 
-function goalSheet(a, rec, pg, tg, onSave) {
+function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
   const g = { word: '', what: '', measure: '', when: '', ...(rec?.goal || {}) };
   const w = { feel: rec?.feel || 0, sleepHrs: rec?.sleepHrs || 0, sleepQ: rec?.sleepQ || '', fruitVeg: rec?.fruitVeg ?? null, milk: rec?.milk ?? null };
   let met = pg && pg.met !== undefined ? pg.met : null;
+  const fuelOn = new Set(Object.entries(rec?.fuel || {}).filter(([, v]) => v).map(([k]) => k));
+  const Q = { p: null, move: '' }; // quick-goal picks
+  const moves = opts.moves?.length ? opts.moves : FALLBACK_MOVES;
+  const chipRow = (items, act, cur) => `<div class="qg-pick">${items.map(([v, l]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
+  const quickHtml = () => !g.word ? '<div class="small muted">Pick a word first.</div>' : `
+      <div><div class="tiny" style="margin-bottom:6px">2. What will you do?</div>${chipRow(PRESETS[g.word].map((p, i) => [String(i), esc(fill(p.t, needsMove(p) ? '…' : ''))]), 'qp', Q.p === null ? '' : String(Q.p))}</div>
+      ${Q.p !== null && needsMove(PRESETS[g.word][Q.p]) ? `<div><div class="tiny" style="margin-bottom:6px">Which move? (today's practice)</div>${chipRow(moves.map(m => [m, esc(m)]), 'qm', Q.move)}</div>` : ''}
+      ${Q.p !== null ? `<div><div class="tiny" style="margin-bottom:6px">3. How many / how often?</div>${chipRow(PRESETS[g.word][Q.p].how.map(h => [h, esc(h)]), 'qh', g.measure)}</div>
+      <div><div class="tiny" style="margin-bottom:6px">4. When?</div>${chipRow(WHENS.map(w => [w, esc(w)]), 'qw', g.when)}</div>` : ''}`;
   const checks = () => smartCheck(g).map(c => `<div class="sm ${c.ok ? 'ok' : ''}"><b>${c.k}</b> ${esc(c.label)}</div>`).join('');
   const yn = (k, label) => `<div class="row wrap" style="gap:6px;align-items:center"><span class="small" style="min-width:190px">${label}</span><button class="chip ${w[k] === true ? 'on' : ''}" data-act="yn" data-k="${k}" data-v="1">Yes</button><button class="chip ${w[k] === false ? 'on' : ''}" data-act="yn" data-k="${k}" data-v="0">No</button></div>`;
   const m = modal({ title: `${a.first}'s check-in`, body: `<div class="stack">
     <div class="small muted">All optional. Answer what you want, then tap Save.</div>
-    <div><div class="tiny" style="margin-bottom:6px">How are you feeling today?</div><div class="faces">${FACES.map((f, i) => `<button class="face ${w.feel === i + 1 ? 'on' : ''}" data-act="feel" data-v="${i + 1}"><span>${f}</span><small>${FACE_LABEL[i]}</small></button>`).join('')}</div></div>
-    <div><div class="tiny" style="margin-bottom:6px">How did you sleep last night?</div><div class="row wrap" style="gap:6px">${[5, 6, 7, 8, 9, 10].map(h => `<button class="chip ${w.sleepHrs === h ? 'on' : ''}" data-act="sleep" data-v="${h}">${h === 5 ? '5 or less' : h === 10 ? '10+' : h} hrs</button>`).join('')}</div>
+    <div class="${opts.goals ? '' : 'hidden'}"><div class="tiny" style="margin-bottom:6px">How are you feeling today?</div><div class="faces">${FACES.map((f, i) => `<button class="face ${w.feel === i + 1 ? 'on' : ''}" data-act="feel" data-v="${i + 1}"><span>${f}</span><small>${FACE_LABEL[i]}</small></button>`).join('')}</div></div>
+    <div class="${opts.goals ? '' : 'hidden'}"><div class="tiny" style="margin-bottom:6px">How did you sleep last night?</div><div class="row wrap" style="gap:6px">${[5, 6, 7, 8, 9, 10].map(h => `<button class="chip ${w.sleepHrs === h ? 'on' : ''}" data-act="sleep" data-v="${h}">${h === 5 ? '5 or less' : h === 10 ? '10+' : h} hrs</button>`).join('')}</div>
       <div class="row wrap" style="gap:6px;margin-top:6px">${['Great', 'OK', 'Rough'].map(q => `<button class="chip ${w.sleepQ === q ? 'on' : ''}" data-act="sleepq" data-v="${q}">${q}</button>`).join('')}</div></div>
-    <div><div class="tiny" style="margin-bottom:6px">Recovery fuel since last practice</div><div class="stack" style="gap:6px">${yn('fruitVeg', '🍎 Fruits or veggies?')}${yn('milk', '🥛 Milk or chocolate milk?')}</div></div>
+    ${opts.fuel ? `<div><div class="tiny" style="margin-bottom:6px">Since last practice, did you have… (tap all)</div><div class="fuelrow">${FUEL.map(([k, i, l]) => `<button class="chip ${fuelOn.has(k) ? 'on' : ''}" data-act="fuel" data-k="${k}">${i} ${l}</button>`).join('')}</div></div>`
+      : `<div class="${opts.goals ? '' : 'hidden'}"><div class="tiny" style="margin-bottom:6px">Recovery fuel since last practice</div><div class="stack" style="gap:6px">${yn('fruitVeg', '🍎 Fruits or veggies?')}${yn('milk', '🥛 Milk or chocolate milk?')}</div></div>`}
+    <div class="stack ${opts.goals ? '' : 'hidden'}" style="gap:10px">
     ${a.goalLong || a.goalMid ? `<div class="card" style="background:#0d1428"><div class="tiny">Your bigger goals</div>${a.goalMid ? `<div class="small" style="margin-top:4px"><b>Mid-season:</b> ${esc(a.goalMid)}</div>` : ''}${a.goalLong ? `<div class="small" style="margin-top:4px"><b>Season:</b> ${esc(a.goalLong)}</div>` : ''}</div>` : ''}
     ${tg.day ? `<div class="small"><span class="tiny">Team goal today</span><br>${esc(tg.day)}</div>` : ''}
     ${pg ? `<div class="card" style="background:#0d1428"><div class="tiny">Last goal (${fmtDate(pg.date)})</div><div class="small" style="margin:4px 0 8px">${esc(goalText(pg.goal))}</div>
@@ -487,11 +499,12 @@ function goalSheet(a, rec, pg, tg, onSave) {
     <div class="tiny" style="margin-top:6px;color:var(--gold)">Today's goal (optional)</div>
     <div><div class="tiny" style="margin-bottom:6px">1. Pick your focus word</div><div class="row wrap" style="gap:6px">${WORDS.map(w => `<button class="chip word ${g.word === w ? 'on' : ''}" data-act="word" data-w="${w}">${w}</button>`).join('')}</div>
       <div class="small muted" id="whint" style="margin-top:4px">${g.word ? esc(WORD_HINT[g.word]) : ''}</div></div>
+    ${opts.quick ? `<div class="stack" id="qg" style="gap:10px">${quickHtml()}</div><details class="small"><summary class="muted">Or type your own</summary><div class="stack" style="gap:10px;margin-top:8px">` : ''}
     <label class="field"><span class="tiny">2. What will you do? (be specific)</span><input class="input" data-g="what" value="${esc(g.what)}" placeholder="e.g. Finish my single leg by running the pipe"></label>
     <label class="field"><span class="tiny">3. How many, or how will you know?</span><input class="input" data-g="measure" value="${esc(g.measure)}" placeholder="e.g. at least 5 times, or every rep"></label>
-    <label class="field"><span class="tiny">4. When in practice?</span><input class="input" data-g="when" value="${esc(g.when)}" placeholder="e.g. during live goes today"></label>
+    <label class="field"><span class="tiny">4. When in practice?</span><input class="input" data-g="when" value="${esc(g.when)}" placeholder="e.g. during live goes today"></label>${opts.quick ? '</div></details>' : ''}
     <div class="card" style="background:#0d1428"><div class="tiny" style="margin-bottom:6px">Your goal</div><div id="gprev" style="font-weight:700">${esc(goalText(g)) || '<span class="muted">Fill in the steps above</span>'}</div>
-      <div class="smart" id="gchk" style="margin-top:10px">${checks()}</div></div></div>`,
+      <div class="smart" id="gchk" style="margin-top:10px">${checks()}</div></div></div></div>`,
     footer: `<button class="btn" data-act="close">Cancel</button><button class="btn primary lg" data-act="save">Save</button>`,
     onAction: async (act, el, wrap, close) => {
       const on = (sel, el2) => wrap.querySelectorAll(sel).forEach(c => c.classList.toggle('on', c === el2));
@@ -499,16 +512,26 @@ function goalSheet(a, rec, pg, tg, onSave) {
       if (act === 'sleep') { w.sleepHrs = +el.dataset.v; on('[data-act=sleep]', el); }
       if (act === 'sleepq') { w.sleepQ = el.dataset.v; on('[data-act=sleepq]', el); }
       if (act === 'yn') { w[el.dataset.k] = el.dataset.v === '1'; on(`[data-act=yn][data-k=${el.dataset.k}]`, el); }
-      if (act === 'word') { g.word = el.dataset.w; on('.chip.word', el); wrap.querySelector('#whint').textContent = WORD_HINT[g.word]; refresh(); }
+      if (act === 'word') { g.word = el.dataset.w; on('.chip.word', el); wrap.querySelector('#whint').textContent = WORD_HINT[g.word]; if (opts.quick) { Q.p = null; Q.move = ''; g.what = ''; g.measure = ''; } refresh(); }
+      if (act === 'fuel') { const k = el.dataset.k; fuelOn.has(k) ? fuelOn.delete(k) : fuelOn.add(k); el.classList.toggle('on', fuelOn.has(k)); }
+      if (act === 'qp') { Q.p = +el.dataset.v; Q.move = ''; g.measure = ''; if (!g.when) g.when = PRESETS[g.word][Q.p].when || ''; setWhat(); refresh(); }
+      if (act === 'qm') { Q.move = el.dataset.v; setWhat(); refresh(); }
+      if (act === 'qh') { g.measure = el.dataset.v; refresh(); }
+      if (act === 'qw') { g.when = el.dataset.v; refresh(); }
       if (act === 'met') { met = el.dataset.v === '1'; on('[data-act=met]', el); }
       if (act === 'save') {
         // Everything here is optional: save whatever she answered.
         const well = {}; ['feel', 'sleepHrs', 'sleepQ'].forEach(k => { if (w[k]) well[k] = w[k]; }); ['fruitVeg', 'milk'].forEach(k => { if (w[k] !== null) well[k] = w[k]; });
+        if (opts.fuel) Object.assign(well, fuelPatch(fuelOn));
         const goal = (g.what || '').trim() ? { word: g.word, what: g.what.trim(), measure: g.measure.trim(), when: g.when.trim() } : undefined;
         try { await onSave(goal, met, pg, well); close(); toast('Saved', 'success'); } catch (e) { toast(e.code || e.message, 'error'); }
       }
     } });
-  const refresh = () => { m.el.querySelector('#gprev').textContent = goalText(g) || 'Fill in the steps above'; m.el.querySelector('#gchk').innerHTML = checks(); };
+  const setWhat = () => { const p = PRESETS[g.word]?.[Q.p]; if (!p) return; g.what = fill(p.t, needsMove(p) ? (Q.move || '…') : ''); };
+  const refresh = () => {
+    m.el.querySelector('#gprev').textContent = goalText(g) || 'Fill in the steps above'; m.el.querySelector('#gchk').innerHTML = checks();
+    if (opts.quick) { m.el.querySelector('#qg').innerHTML = quickHtml(); ['what', 'measure', 'when'].forEach(k => { const i = m.el.querySelector(`[data-g=${k}]`); if (i && i !== document.activeElement) i.value = g[k]; }); }
+  };
   m.el.querySelector('.mb').addEventListener('input', (e) => { if (e.target.dataset.g) { g[e.target.dataset.g] = e.target.value; refresh(); } });
 }
 
@@ -697,7 +720,7 @@ export async function viewLineup(main, user) {
   try { const saved = (await store.list('lineups')).find(x => x.id === lineupId(siteGuess)); const st = lineupState(saved); if (st && (!L || (saved.updatedAt || 0) > (L.savedAt || 0))) L = { ...st, savedAt: saved.updatedAt }; } catch (e) {}
   L ||= { title: 'Team photo', rowsCount: 3, rows: [[], [], []], cur: 0, site: sites.some(s => s.id === user.prefs?.site) ? user.prefs.site : 'all', notPictured: true, extras: [] };
   const capTeam = teamById(sites, L.site);
-  if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = capTeam && capTeam.gender !== 'girls' ? capTeam.name : TEAM_CAPTION; // boys / combined teams start with their own name
+  if (L.team == null || L.team === OLD_TEAM_CAPTION) L.team = capTeam && (capTeam.gender !== 'girls' || !capTeam.auto) ? capTeam.name : TEAM_CAPTION; // boys / combined teams start with their own name
   L.coaches ||= [];
   const pool = () => athletes.filter(a => a.active !== false && inTeam(a, L.site));
   const placed = () => new Set(L.rows.flat().filter(x => x.id).map(x => x.id));
@@ -1091,7 +1114,7 @@ export async function viewCheckins(main, user, date) {
   main.innerHTML = '<div class="muted">Loading…</div>';
   const [{ athletes, sites }, recs, runs] = await Promise.all([load(), loadWeights(), store.listRuns().catch(() => [])]);
   const byId = Object.fromEntries(athletes.map(a => [a.id, a]));
-  await loadTeamConfigs(); const G = teamCfg(user.prefs?.site).goals;
+  await loadTeamConfigs(); const G = teamCfg(user.prefs?.site).goalsOn;
   const dayRuns = (d) => runs.filter(r => !r.test && r.date === d || (!r.date && new Date(r.startedAt).toISOString().slice(0, 10) === d));
   if (!date) {
     const days = [...new Set(recs.map(r => r.date).concat(runs.filter(r => !r.test && r.date).map(r => r.date)))].sort().reverse();

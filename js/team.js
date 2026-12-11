@@ -10,6 +10,8 @@ export const FEATURES = [
     { key: 'sizes', label: 'Collect gear sizes at check-in', sub: 'Asked once per girl until her sizes are saved.', def: true, kinds: true },
     { key: 'photo', label: 'Tag girls in the team photo at check-in', sub: 'Each girl taps her face once, for the newspaper caption.', def: false },
     { key: 'goals', label: 'Wrestler daily goal + "how I feel"', sub: 'Optional faces, word of the day and goal after she checks in.', def: false },
+    { key: 'quickGoals', label: 'Quick goals: tap, don\'t type', sub: 'Goal built from preset choices: focus word → what → how many → when, using moves from today\'s practice.', def: false },
+    { key: 'fuel', label: 'Fuel check', sub: 'Quick taps: fruit, vegetable, protein, whole grain, milk, water since last practice.', def: false },
     { key: 'boys', label: 'Ask who also wrestles on the boys team', sub: 'Yes / No / Not sure at check-in until she answers, plus a Boys team list.', def: true },
     { key: 'tablet', label: 'Tablet self check-in', sub: 'A locked tablet where girls check themselves in.', def: true },
   ] },
@@ -39,7 +41,9 @@ export async function loadTeamConfigs(force = false) {
 export function teamCfg(site) {
   if (!site || site === 'all') site = store.user?.prefs?.site; // "All buildings" / no building: use my own team's setup
   const d = cache?.[docId(site)] || cache?.[docId('all')];
-  return { ...DEFAULTS, ...(d || {}), saved: !!d };
+  const c = { ...DEFAULTS, ...(d || {}), saved: !!d };
+  c.goalsOn = !!(c.goals || c.quickGoals); // quick goals are still goals: history, profile and check-in show them
+  return c;
 }
 export const myTeamCfg = (user) => teamCfg(user?.prefs?.site);
 export const isSetUp = (user) => !!cache?.[docId(user?.prefs?.site)] || !!cache?.[docId('all')];

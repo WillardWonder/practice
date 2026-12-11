@@ -8,6 +8,7 @@ import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows,
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, isGirl, teamById, memberFields } from './teams.js';
+import { FUEL, fuelPatch, PRESETS, WHENS, needsMove, fill, todayMoves, FALLBACK_MOVES } from './goalkit.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -71,7 +72,7 @@ export async function viewTablet(app) {
   const idle = (ms = 45000) => { clearTimeout(idleT); idleT = setTimeout(() => home(), ms); };
 
   app.innerHTML = `<div class="tab"><header class="tab-h">
-      <span class="tab-mark">BJ</span><div><div class="tab-team">${team && team.gender !== 'girls' ? esc(team.name) : esc(TEAM_NAME) + (C.siteName && C.siteName !== TEAM_NAME ? ' · ' + esc(C.siteName) : '')}</div><div class="tab-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div></div>
+      <span class="tab-mark">BJ</span><div><div class="tab-team">${team && (team.gender !== 'girls' || !team.auto) ? esc(team.name) : esc(TEAM_NAME) + (C.siteName && C.siteName !== TEAM_NAME ? ' · ' + esc(C.siteName) : '')}</div><div class="tab-date">${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div></div>
       <div class="tab-count" id="tc"></div>
       <button class="tab-lock" id="tlock" aria-label="Coach unlock">🔒</button></header>
     <div id="tbody" class="tab-body"></div></div>`;
@@ -79,6 +80,7 @@ export async function viewTablet(app) {
 
   // ---- 1. Name grid
   function home() {
+    if (!$('#tbody')) { clearTimeout(idleT); return; } // tablet screen was closed
     document.querySelector('.tagme')?.remove();
     clearTimeout(idleT); q = ''; $('#tbody').oninput = null;
     const waiting = athletes.filter(a => !isHere(recOf(a.id))), done = athletes.filter(a => isHere(recOf(a.id)));
@@ -173,8 +175,10 @@ export async function viewTablet(app) {
     clearTimeout(idleT);
     if (T.photo) { let st = { photo: false }; try { st = await photoStatus(a, C.site); } catch {}
       if (st.photo && !st.tagged) { idle(120000); await tagMePhoto(a, C.site, { kiosk: true }); document.querySelector('.tagme')?.remove(); } }
-    if (T.goals) feel(a); else thanks(a);
+    afterPhoto(a);
   }
+  function afterPhoto(a) { if (T.fuel) return fuelStep(a); afterFuel(a); }
+  function afterFuel(a) { if (T.quickGoals) return quickGoal(a); if (T.goals) return feel(a); thanks(a); }
 
   // ---- 3. Feel + word (optional)
   function feel(a) {
@@ -203,6 +207,83 @@ export async function viewTablet(app) {
     };
   }
   const $$t = (s) => [...document.querySelectorAll('#tbody ' + s)];
+
+  // ---- 3a. Fuel check: tap everything you ate or drank since last practice
+  function fuelStep(a) {
+    idle(40000);
+    const r = recOf(a.id) || {}; let f = r.feel || 0;
+    const on = new Set(Object.entries(r.fuel || {}).filter(([, v]) => v).map(([k]) => k));
+    const askFeel = T.goals || T.quickGoals;
+    $('#tbody').innerHTML = `<div class="tab-step">
+      <h1 class="tab-hi">You're in, ${esc(a.first)}! ✓</h1>
+      ${askFeel ? `<div class="tab-sub">How do you feel today?</div><div class="tab-faces">${FACES.map((x, i) => `<button data-f="${i + 1}" class="${f === i + 1 ? 'on' : ''}">${x}</button>`).join('')}</div>` : ''}
+      <div class="tab-sub" style="margin-top:${askFeel ? 22 : 4}px">Since last practice, did you have… <b>tap all that apply</b></div>
+      <div class="tab-fuel">${FUEL.map(([k, i, l]) => `<button data-fu="${k}" class="${on.has(k) ? 'on' : ''}"><span>${i}</span>${l}</button>`).join('')}</div>
+      <div class="tab-actions"><button class="tab-btn ghost" data-skip>Skip</button><button class="tab-btn go" data-done>Next ›</button></div></div>`;
+    $('#tbody').onclick = async (e) => {
+      idle(40000);
+      const fb = e.target.closest('[data-f]'); if (fb) { f = +fb.dataset.f; $$t('[data-f]').forEach(x => x.classList.toggle('on', x === fb)); return; }
+      const ub = e.target.closest('[data-fu]'); if (ub) { const k = ub.dataset.fu; on.has(k) ? on.delete(k) : on.add(k); ub.classList.toggle('on', on.has(k)); return; }
+      if (e.target.closest('[data-skip]')) return afterFuel(a);
+      if (e.target.closest('[data-done]')) { await save(a.id, { ...fuelPatch(on), ...(f ? { feel: f } : {}) }).catch(() => {}); afterFuel(a); }
+    };
+  }
+
+  // ---- 3b. Quick goal: tap word → what → (move) → how → when. No typing.
+  let movesCache = null;
+  async function quickGoal(a) {
+    idle(45000);
+    const r = recOf(a.id) || {};
+    const g = { word: r.goal?.word || '', what: '', measure: '', when: '' };
+    let preset = null, move = '', step = 'word', last = null, met = null;
+    if (!movesCache) movesCache = await todayMoves(C.site).catch(() => []);
+    const moves = movesCache.length ? movesCache : FALLBACK_MOVES;
+    try { last = (await store.list('weighins', ['athleteId', '==', a.id])).filter(x => x.date < today() && x.goal?.what).sort((x, y) => y.date.localeCompare(x.date))[0] || null; } catch (e) {}
+    if (last && last.met === undefined) step = 'met';
+    const sentence = () => {
+      if (!g.word) return 'Today I will…';
+      const what = preset ? fill(preset.t, move || (needsMove(preset) ? '___' : '')) : '___';
+      return `Today I will be <b>${g.word.toLowerCase()}</b>: I will ${what}${g.measure ? ', ' + esc(g.measure) : ''}${g.when ? ', ' + esc(g.when) : ''}.`;
+    };
+    const big = (items, attr) => `<div class="tab-pick">${items.map(([v, l, sub]) => `<button data-${attr}="${esc(v)}"><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+    const draw = () => {
+      idle(45000);
+      let body = '';
+      if (step === 'met') body = `<div class="tab-sub">Your last goal:</div><div class="tab-last">${esc(last.goal.word ? last.goal.word.toUpperCase() + ': ' : '')}${esc(last.goal.what)}${last.goal.measure ? ', ' + esc(last.goal.measure) : ''}${last.goal.when ? ', ' + esc(last.goal.when) : ''}</div>
+        <div class="tab-sub" style="margin-top:14px">Did you hit it?</div>${big([['1', '✓ Yes'], ['0', 'Not yet']], 'met')}`;
+      if (step === 'word') body = `<div class="tab-sub">1. Pick your word for today</div>${big(Object.keys(PRESETS).map(w => [w, w, WORD_SUB[w]]), 'w')}`;
+      if (step === 'what') body = `<div class="tab-sub">2. What will you do?</div>${big(PRESETS[g.word].map((p, i) => [i, esc(fill(p.t, needsMove(p) ? '<i>a move</i>' : '')).replace('&lt;i&gt;a move&lt;/i&gt;', '<i>a move</i>')]), 'p')}`;
+      if (step === 'move') body = `<div class="tab-sub">Which move? <span class="muted">(from today's practice)</span></div>${big(moves.map(m => [m, esc(m)]), 'mv')}`;
+      if (step === 'how') body = `<div class="tab-sub">3. How many / how often?</div>${big(preset.how.map(h => [h, esc(h)]), 'h')}`;
+      if (step === 'when') body = `<div class="tab-sub">4. When?</div>${big(WHENS.map(w => [w, esc(w[0].toUpperCase() + w.slice(1)) + (preset?.when === w ? ' ⭐' : '')]), 'wh')}`;
+      if (step === 'done') body = `<div class="tab-sub">That's your goal. Go get it! 💪</div>`;
+      $('#tbody').innerHTML = `<div class="tab-step tab-goalstep">
+        <h1 class="tab-hi">${step === 'met' ? `Hey ${esc(a.first)}!` : 'Your goal today'}</h1>
+        ${step !== 'met' ? `<div class="tab-sentence">${sentence()}</div>` : ''}
+        ${body}
+        <div class="tab-actions">${step !== 'word' && step !== 'met' ? '<button class="tab-btn ghost" data-back>‹ Back</button>' : ''}<button class="tab-btn ghost" data-skip>Skip</button>${step === 'done' ? '<button class="tab-btn go" data-done>Done ✓</button>' : ''}</div></div>`;
+    };
+    const order = ['word', 'what', 'move', 'how', 'when', 'done'];
+    const back = () => { let i = order.indexOf(step) - 1; if (order[i] === 'move' && !needsMove(preset)) i--; step = order[Math.max(0, i)];
+      if (step === 'word') { preset = null; move = ''; g.measure = ''; g.when = ''; } if (step === 'what') { move = ''; g.measure = ''; } if (step === 'how') g.when = ''; if (step === 'move') g.measure = ''; draw(); };
+    draw();
+    $('#tbody').onclick = async (e) => {
+      const t = (sel) => e.target.closest(sel);
+      if (t('[data-skip]')) return thanks(a);
+      if (t('[data-back]')) return back();
+      if (t('[data-met]')) { met = t('[data-met]').dataset.met === '1'; const { id, updatedAt, by, ...rest } = last; store.put('weighins', last.id, { ...rest, met }).catch(() => {}); step = 'word'; return draw(); }
+      if (t('[data-w]')) { g.word = t('[data-w]').dataset.w; step = 'what'; return draw(); }
+      if (t('[data-p]')) { preset = PRESETS[g.word][+t('[data-p]').dataset.p]; step = needsMove(preset) ? 'move' : 'how'; return draw(); }
+      if (t('[data-mv]')) { move = t('[data-mv]').dataset.mv; step = 'how'; return draw(); }
+      if (t('[data-h]')) { g.measure = t('[data-h]').dataset.h; step = 'when'; return draw(); }
+      if (t('[data-wh]')) { g.when = t('[data-wh]').dataset.wh; step = 'done'; return draw(); }
+      if (t('[data-done]')) {
+        await save(a.id, { goal: { word: g.word, what: fill(preset.t, move), measure: g.measure, when: g.when, date: today(), quick: true } }).catch(() => {});
+        thanks(a);
+      }
+    };
+  }
+  const WORD_SUB = { Consistent: 'same good habit every rep', Persistent: 'keep going when it doesn\'t work', Resilient: 'bounce back after a mistake', Relentless: 'nonstop effort and pace', Respectful: 'partners, coaches, the room' };
 
   // ---- 4. Thanks → back to names
   function thanks(a) {

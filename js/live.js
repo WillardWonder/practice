@@ -14,7 +14,7 @@ import { teamGoals, goalIsToday, goalText, practiceGoalSheet, publishTeamGoal, i
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam } from './teams.js';
 // A boys or combined team's TV shows that team's name; girls teams keep the program name.
-const brandName = (id) => { const t = (S?.sites || []).find(x => x.id === id); return t && t.gender !== 'girls' ? t.name : TEAM_NAME; };
+const brandName = (id) => { const t = (S?.sites || []).find(x => x.id === id); return t && (t.gender !== 'girls' || !t.auto) ? t.name : TEAM_NAME; };
 
 let S = null;
 
