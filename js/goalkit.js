@@ -53,7 +53,12 @@ export const PRESETS = {
 export const WHENS = ['during warm-up', 'during drilling', 'during live goes', 'during conditioning', 'the whole practice', 'right after practice'];
 export const needsMove = (p) => p.t.includes('{move}');
 export const fill = (t, move) => t.replace('{move}', move || 'today\'s move');
-export const FALLBACK_MOVES = ['my stance & motion', 'my single leg', 'my double leg', 'my sprawl', 'my stand-up', 'my half nelson'];
+// Always offered after today's plan moves, so goals work before the plan is made.
+export const FALLBACK_MOVES = ['stance & motion', 'hand fighting', 'single leg', 'double leg', 'high crotch', 'sprawl & go-behind', 'front headlock',
+  'stand-up', 'sit-out', 'switch', 'tight waist / breakdown', 'half nelson', 'cradle', 'mat returns'];
+// Plan moves first (marked as today's), then the generic ones not already listed.
+export const moveChoices = (planMoves = []) => planMoves.map(m => ({ m, today: true }))
+  .concat(FALLBACK_MOVES.filter(f => !planMoves.some(p => p.toLowerCase() === f.toLowerCase())).map(m => ({ m, today: false })));
 
 // Moves from today's practice plan(s): drills, series steps and stations, minus warm-up, conditioning and rest.
 const SKIP = /warm|condition|cool|stretch|rest|water|break|game|talk|meeting|announce/i;

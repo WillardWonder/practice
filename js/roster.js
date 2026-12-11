@@ -5,7 +5,7 @@ import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, teamsOf, withTeam, words, isGirl, genderFor, teamById, memberFields, MAIN } from './teams.js';
-import { FUEL, fuelPatch, fuelIcons, PRESETS, WHENS, needsMove, fill, todayMoves, FALLBACK_MOVES } from './goalkit.js';
+import { FUEL, fuelPatch, fuelIcons, PRESETS, WHENS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -475,11 +475,11 @@ function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
   let met = pg && pg.met !== undefined ? pg.met : null;
   const fuelOn = new Set(Object.entries(rec?.fuel || {}).filter(([, v]) => v).map(([k]) => k));
   const Q = { p: null, move: '' }; // quick-goal picks
-  const moves = opts.moves?.length ? opts.moves : FALLBACK_MOVES;
+  const moves = moveChoices(opts.moves || []);
   const chipRow = (items, act, cur) => `<div class="qg-pick">${items.map(([v, l]) => `<button class="chip ${cur === v ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}">${l}</button>`).join('')}</div>`;
   const quickHtml = () => !g.word ? '<div class="small muted">Pick a word first.</div>' : `
       <div><div class="tiny" style="margin-bottom:6px">2. What will you do?</div>${chipRow(PRESETS[g.word].map((p, i) => [String(i), esc(fill(p.t, needsMove(p) ? '…' : ''))]), 'qp', Q.p === null ? '' : String(Q.p))}</div>
-      ${Q.p !== null && needsMove(PRESETS[g.word][Q.p]) ? `<div><div class="tiny" style="margin-bottom:6px">Which move? (today's practice)</div>${chipRow(moves.map(m => [m, esc(m)]), 'qm', Q.move)}</div>` : ''}
+      ${Q.p !== null && needsMove(PRESETS[g.word][Q.p]) ? `<div><div class="tiny" style="margin-bottom:6px">Which move?${opts.moves?.length ? ' (⭐ = in today\'s practice)' : ''}</div>${chipRow(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'qm', Q.move)}</div>` : ''}
       ${Q.p !== null ? `<div><div class="tiny" style="margin-bottom:6px">3. How many / how often?</div>${chipRow(PRESETS[g.word][Q.p].how.map(h => [h, esc(h)]), 'qh', g.measure)}</div>
       <div><div class="tiny" style="margin-bottom:6px">4. When?</div>${chipRow(WHENS.map(w => [w, esc(w)]), 'qw', g.when)}</div>` : ''}`;
   const checks = () => smartCheck(g).map(c => `<div class="sm ${c.ok ? 'ok' : ''}"><b>${c.k}</b> ${esc(c.label)}</div>`).join('');

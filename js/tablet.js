@@ -8,7 +8,7 @@ import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows,
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, isGirl, teamById, memberFields } from './teams.js';
-import { FUEL, fuelPatch, PRESETS, WHENS, needsMove, fill, todayMoves, FALLBACK_MOVES } from './goalkit.js';
+import { FUEL, fuelPatch, PRESETS, WHENS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -46,10 +46,10 @@ export async function viewTablet(app) {
   const C = cfg();
   keepAwake(true);
   document.body.classList.add('tablet-mode');
-  let athletes = [], recs = [], q = '';
+  let athletes = [], recs = [], q = '', movesCache = null;
   const teams = await listTeams().catch(() => []); const team = teamById(teams, C.site || store.user?.prefs?.site) || (teams.length === 1 ? teams[0] : null);
   await loadTeamConfigs(); let T = teamCfg(C.site), K = T.sizes ? T.sizeKinds : [];
-  const refreshSetup = async () => { await loadTeamConfigs(); T = teamCfg(C.site); K = T.sizes ? T.sizeKinds : []; };
+  const refreshSetup = async () => { await loadTeamConfigs(); T = teamCfg(C.site); K = T.sizes ? T.sizeKinds : []; movesCache = null; }; // plan made after the tablet started → its moves show up
   const reload = async () => {
     const [ath, w] = await Promise.all([store.list('athletes').catch(() => athletes), store.list('weighins', ['date', '==', today()]).catch(() => recs)]);
     athletes = ath.filter(a => a.active !== false && inTeam(a, C.site)).sort((a, b) => (a.first || '').localeCompare(b.first || '') || (a.last || '').localeCompare(b.last || ''));
@@ -230,14 +230,13 @@ export async function viewTablet(app) {
   }
 
   // ---- 3b. Quick goal: tap word → what → (move) → how → when. No typing.
-  let movesCache = null;
   async function quickGoal(a) {
     idle(45000);
     const r = recOf(a.id) || {};
     const g = { word: r.goal?.word || '', what: '', measure: '', when: '' };
     let preset = null, move = '', step = 'word', last = null, met = null;
     if (!movesCache) movesCache = await todayMoves(C.site).catch(() => []);
-    const moves = movesCache.length ? movesCache : FALLBACK_MOVES;
+    const moves = moveChoices(movesCache);
     try { last = (await store.list('weighins', ['athleteId', '==', a.id])).filter(x => x.date < today() && x.goal?.what).sort((x, y) => y.date.localeCompare(x.date))[0] || null; } catch (e) {}
     if (last && last.met === undefined) step = 'met';
     const sentence = () => {
@@ -253,7 +252,7 @@ export async function viewTablet(app) {
         <div class="tab-sub" style="margin-top:14px">Did you hit it?</div>${big([['1', '✓ Yes'], ['0', 'Not yet']], 'met')}`;
       if (step === 'word') body = `<div class="tab-sub">1. Pick your word for today</div>${big(Object.keys(PRESETS).map(w => [w, w, WORD_SUB[w]]), 'w')}`;
       if (step === 'what') body = `<div class="tab-sub">2. What will you do?</div>${big(PRESETS[g.word].map((p, i) => [i, esc(fill(p.t, needsMove(p) ? '<i>a move</i>' : '')).replace('&lt;i&gt;a move&lt;/i&gt;', '<i>a move</i>')]), 'p')}`;
-      if (step === 'move') body = `<div class="tab-sub">Which move? <span class="muted">(from today's practice)</span></div>${big(moves.map(m => [m, esc(m)]), 'mv')}`;
+      if (step === 'move') body = `<div class="tab-sub">Which move?${movesCache.length ? ' <span class="muted">⭐ = in today\'s practice</span>' : ''}</div>${big(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'mv')}`;
       if (step === 'how') body = `<div class="tab-sub">3. How many / how often?</div>${big(preset.how.map(h => [h, esc(h)]), 'h')}`;
       if (step === 'when') body = `<div class="tab-sub">4. When?</div>${big(WHENS.map(w => [w, esc(w[0].toUpperCase() + w.slice(1)) + (preset?.when === w ? ' ⭐' : '')]), 'wh')}`;
       if (step === 'done') body = `<div class="tab-sub">That's your goal. Go get it! 💪</div>`;
