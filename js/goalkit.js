@@ -15,42 +15,42 @@ export function fuelPatch(picked) {
 export const fuelIcons = (r) => r?.fuel ? FUEL.filter(([k]) => r.fuel[k]).map(([, i]) => i).join('') : '';
 export const fuelCount = (r) => r?.fuel ? FUEL.filter(([k]) => r.fuel[k]).length : null;
 
-// Each goal: t = what she'll do, how = choices for how many / how often, when = suggested time (optional).
+// Each goal: t = what she'll do, how = how many / how often, whens = the times that fit it.
+// A step with only one choice is filled in automatically and skipped.
 export const PRESETS = {
   Relentless: [
-    { t: 'get extra reps of {move}', how: ['5 extra reps', '10 extra reps', '20 extra reps'], when: 'during drilling' },
-    { t: 'finish every shot I take to points', how: ['every shot', 'every live go'], when: 'during live goes' },
-    { t: 'wrestle through every whistle with no stopping early', how: ['every go', 'every drill'] },
-    { t: 'attack first and keep my feet moving', how: ['in the first 10 seconds of every go', 'every go'], when: 'during live goes' },
-    { t: 'sprint all the way through the line', how: ['every sprint', 'the last 3 sprints'], when: 'during conditioning' },
+    { t: 'put in extra work on {move}', how: ['5 extra reps', '10 extra reps'], whens: ['in one drill', 'in two drills', 'in every drill'] },
+    { t: 'finish every shot I take to points', how: ['every shot'], whens: ['in one live go', 'in every live go'] },
+    { t: 'wrestle through every whistle with no stopping early', how: ['every go', 'every drill'], whens: ['the whole practice'] },
+    { t: 'attack first and keep my feet moving', how: ['for the first 10 seconds', 'every second of the go'], whens: ['in one live go', 'in every live go'] },
+    { t: 'sprint all the way through the line', how: ['every sprint', 'the last 3 sprints'], whens: ['during conditioning'] },
   ],
   Consistent: [
-    { t: 'drill {move} the right way at full speed', how: ['every rep', '10 perfect reps', 'zero sloppy reps'], when: 'during drilling' },
-    { t: 'keep a good stance with my head up and hands active', how: ['every rep', 'every go', 'with no coach reminders'] },
-    { t: 'use a setup before every shot', how: ['every shot', 'at least 5 times in live'], when: 'during live goes' },
-    { t: 'be first to my spot and ready when the whistle blows', how: ['every drill change', 'all practice'], when: 'the whole practice' },
+    { t: 'drill {move} the right way at full speed', how: ['every rep', '10 clean reps'], whens: ['in one drill', 'in every drill'] },
+    { t: 'keep a good stance with my head up and hands active', how: ['every rep', 'with no coach reminders'], whens: ['during drilling', 'during live goes', 'the whole practice'] },
+    { t: 'use a setup before every shot', how: ['every shot', 'at least 5 times'], whens: ['in one live go', 'in every live go'] },
+    { t: 'be first to my spot and ready when the whistle blows', how: ['every drill change'], whens: ['the whole practice'] },
   ],
   Persistent: [
-    { t: 'chain to a second attack when my first shot gets stopped', how: ['every time', 'at least 3 times'], when: 'during live goes' },
-    { t: 'keep working {move} until it is clean', how: ['5 clean reps', '10 clean reps'], when: 'during drilling' },
-    { t: 'ask a coach to fix one thing on {move}, then fix it', how: ['1 question', '2 questions'] },
-    { t: 'keep moving on bottom until I escape or reverse', how: ['every bottom start', 'every time I am on bottom'], when: 'during live goes' },
+    { t: 'chain to a second attack when my first shot gets stopped', how: ['every time', 'at least 3 times'], whens: ['during live goes'] },
+    { t: 'keep working {move} until it is clean', how: ['5 clean reps', '10 clean reps'], whens: ['in one drill', 'in two drills'] },
+    { t: 'ask a coach to fix one thing on {move}, then fix it', how: ['1 question', '2 questions'], whens: ['during drilling'] },
+    { t: 'keep moving on bottom until I escape or reverse', how: ['every bottom start'], whens: ['during live goes'] },
   ],
   Resilient: [
-    { t: 'reset within 5 seconds after I get scored on (breathe, next point)', how: ['every time', 'every go'], when: 'during live goes' },
-    { t: 'attack on my very next move after a mistake', how: ['every time'] },
-    { t: 'keep positive talk with no head down and no excuses', how: ['all practice', 'zero negative words'], when: 'the whole practice' },
-    { t: 'sprint back to the center after giving up a takedown', how: ['every time'], when: 'during live goes' },
+    { t: 'reset within 5 seconds after I get scored on (breathe, next point)', how: ['every time'], whens: ['during live goes'] },
+    { t: 'attack on my very next move after a mistake', how: ['every time'], whens: ['during drilling', 'during live goes'] },
+    { t: 'keep positive talk with no head down and no excuses', how: ['all practice', 'zero negative words'], whens: ['the whole practice'] },
+    { t: 'sprint back to the center after giving up a takedown', how: ['every time'], whens: ['during live goes'] },
   ],
   Respectful: [
-    { t: 'give my partner good looks and full-speed reps', how: ['every drill', 'every rep'], when: 'during drilling' },
-    { t: 'shake hands and thank every partner', how: ['every partner', 'after every go'] },
-    { t: 'keep my eyes on the coach and stay quiet when the coach is talking', how: ['every time', 'all practice'], when: 'the whole practice' },
-    { t: 'help a teammate learn {move}', how: ['1 teammate', '2 teammates'] },
-    { t: 'help clean the room and put gear away', how: ['every bit, before I leave'], when: 'right after practice' },
+    { t: 'give my partner good looks and full-speed reps', how: ['every rep'], whens: ['in one drill', 'in every drill'] },
+    { t: 'shake hands and thank every partner', how: ['every partner'], whens: ['after every drill', 'after every go'] },
+    { t: 'keep my eyes on the coach and stay quiet when the coach is talking', how: ['every time'], whens: ['the whole practice'] },
+    { t: 'help a teammate learn {move}', how: ['1 teammate', '2 teammates'], whens: ['during drilling', 'right after practice'] },
+    { t: 'help clean the room and put gear away', how: ['all of it'], whens: ['right after practice'] },
   ],
 };
-export const WHENS = ['during warm-up', 'during drilling', 'during live goes', 'during conditioning', 'the whole practice', 'right after practice'];
 export const needsMove = (p) => p.t.includes('{move}');
 export const fill = (t, move) => t.replace('{move}', move || 'today\'s move');
 // Always offered after today's plan moves, so goals work before the plan is made.

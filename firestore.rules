@@ -148,7 +148,8 @@ service cloud.firestore {
     // ---- Roster, weigh-ins, photo lineups ----
     // Wrestlers are minors: names are visible to staff; weights only to coaches.
     match /athletes/{id} {
-      allow read: if isStaff();
+      // A wrestler can read her own roster entry (the one connected to her login).
+      allow read: if isStaff() || (isMember() && resource.data.get('uid', '') == request.auth.uid);
       allow write: if isCoach() && (request.resource == null || (request.resource.data.first is string && request.resource.data.last is string));
     }
     match /weighins/{id} {
@@ -164,6 +165,22 @@ service cloud.firestore {
     match /teams/{id} {
       allow read: if isMember();
       allow write: if isCoach() && (request.resource == null || request.resource.data.name is string);
+    }
+    // Match reviews: a wrestler writes and reads only her own; coaches read all and add comments.
+    function isMyAthlete(aid) {
+      return exists(/databases/$(database)/documents/athletes/$(aid))
+        && get(/databases/$(database)/documents/athletes/$(aid)).data.get('uid', '') == request.auth.uid;
+    }
+    match /matchreviews/{id} {
+      allow read: if isStaff() || (isMember() && resource.data.get('athleteUid', '') == request.auth.uid);
+      allow create: if isCoach()
+        || (role() == 'athlete' && request.resource.data.athleteUid == request.auth.uid && isMyAthlete(request.resource.data.athleteId));
+      allow update: if isCoach()
+        || (role() == 'athlete' && resource.data.athleteUid == request.auth.uid
+            && request.resource.data.athleteUid == request.auth.uid
+            && request.resource.data.athleteId == resource.data.athleteId
+            && request.resource.data.get('coachComment', '') == resource.data.get('coachComment', ''));
+      allow delete: if isCoach() || (role() == 'athlete' && resource.data.athleteUid == request.auth.uid);
     }
     match /settings/{id} {
       allow read: if isStaff();

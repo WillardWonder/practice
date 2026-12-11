@@ -5,7 +5,7 @@ import { store, can } from './store.js';
 import { LEVELS } from './seed.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, teamsOf, withTeam, words, isGirl, genderFor, teamById, memberFields, MAIN } from './teams.js';
-import { FUEL, fuelPatch, fuelIcons, PRESETS, WHENS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
+import { FUEL, fuelPatch, fuelIcons, PRESETS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
 
 const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -96,6 +96,7 @@ export async function viewRoster(main, user) {
       ${cfg.sizes ? '<a class="tool" href="#/sizes"><span>👕</span>Sizes</a>' : ''}
       ${cfg.teamGoals ? '<button class="tool" id="tgoals"><span>🎯</span>Team goals</button>' : ''}
       ${cfg.boys ? '<a class="tool" href="#/boys"><span>🤼</span>Boys team</a>' : ''}
+      <a class="tool" href="#/matches"><span>🎥</span>Match reviews</a>
       <a class="tool" href="#/teams"><span>👥</span>Teams</a>
       <a class="tool" href="#/setup"><span>⚙</span>Team setup</a>
     </div>
@@ -169,12 +170,13 @@ function editAthlete(a, sites, weights, done) {
       <div id="addw" class="hidden row wrap" style="gap:6px;margin-bottom:8px"><input type="date" class="input" id="awd" value="${today()}" style="width:auto"><input class="input" id="aww" inputmode="decimal" placeholder="Weight" style="width:100px"><input class="input" id="awn" placeholder="Note (e.g. weighed at 6am)" style="width:200px"><button class="btn primary sm" data-act="savew">Save</button></div>
       ${hist.length ? `<div class="wh">${hist.slice(0, 30).map((w, i) => { const prev = hist[i + 1]; const d = prev ? Math.round((w.weight - prev.weight) * 10) / 10 : null;
         return `<div class="row between"><span>${fmtDate(w.date)}${w.weightNote ? ` <span class="small muted">${esc(w.weightNote)}</span>` : ''}${w.absent ? ' <span class="small muted">(separate)</span>' : ''}</span><span><b>${w.weight}</b> ${d ? `<span class="small ${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}</span>` : ''}</span></div>`; }).join('')}</div>` : '<div class="small muted">None yet.</div>'}` : ''),
-    footer: `${a ? `<button class="btn danger" data-act="toggle">${a.active === false ? 'Make active' : 'Mark inactive'}</button>` : ''}<span class="grow"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save">Save</button>`,
+    footer: `${a ? `<button class="btn danger" data-act="toggle">${a.active === false ? 'Make active' : 'Mark inactive'}</button><button class="btn" data-act="login" title="Connect her login for match reviews">🔑 ${a.uid ? 'Login ✓' : 'Wrestler\'s login'}</button>` : ''}<span class="grow"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save">Save</button>`,
     onAction: async (act, el, w, close) => {
       try {
         if (act === 'save') { const d = readAthlete(w, a ? { ...a } : {}, sites); if (!d) return; const { id, ...data } = d; await store.put('athletes', a?.id, data); close(); toast('Saved', 'success'); done(); }
         if (act === 'toggle') { const { id, ...data } = a; await store.put('athletes', a.id, { ...data, active: a.active === false }); close(); done(); }
         if (act === 'addw') w.querySelector('#addw').classList.toggle('hidden');
+        if (act === 'login') { close(); const { linkLogin } = await import('./matches.js'); return linkLogin(a, done); }
         if (act === 'savew') {
           const d = w.querySelector('#awd').value, n = Math.round(parseFloat(w.querySelector('#aww').value) * 10) / 10;
           if (!d || !(n > 0 && n < 500)) return toast('Pick a date and a weight', 'error');
@@ -481,7 +483,7 @@ function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
       <div><div class="tiny" style="margin-bottom:6px">2. What will you do?</div>${chipRow(PRESETS[g.word].map((p, i) => [String(i), esc(fill(p.t, needsMove(p) ? '…' : ''))]), 'qp', Q.p === null ? '' : String(Q.p))}</div>
       ${Q.p !== null && needsMove(PRESETS[g.word][Q.p]) ? `<div><div class="tiny" style="margin-bottom:6px">Which move?${opts.moves?.length ? ' (⭐ = in today\'s practice)' : ''}</div>${chipRow(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'qm', Q.move)}</div>` : ''}
       ${Q.p !== null ? `<div><div class="tiny" style="margin-bottom:6px">3. How many / how often?</div>${chipRow(PRESETS[g.word][Q.p].how.map(h => [h, esc(h)]), 'qh', g.measure)}</div>
-      <div><div class="tiny" style="margin-bottom:6px">4. When?</div>${chipRow(WHENS.map(w => [w, esc(w)]), 'qw', g.when)}</div>` : ''}`;
+      <div><div class="tiny" style="margin-bottom:6px">4. When?</div>${chipRow(PRESETS[g.word][Q.p].whens.map(w => [w, esc(w)]), 'qw', g.when)}</div>` : ''}`;
   const checks = () => smartCheck(g).map(c => `<div class="sm ${c.ok ? 'ok' : ''}"><b>${c.k}</b> ${esc(c.label)}</div>`).join('');
   const yn = (k, label) => `<div class="row wrap" style="gap:6px;align-items:center"><span class="small" style="min-width:190px">${label}</span><button class="chip ${w[k] === true ? 'on' : ''}" data-act="yn" data-k="${k}" data-v="1">Yes</button><button class="chip ${w[k] === false ? 'on' : ''}" data-act="yn" data-k="${k}" data-v="0">No</button></div>`;
   const m = modal({ title: `${a.first}'s check-in`, body: `<div class="stack">
@@ -514,7 +516,7 @@ function goalSheet(a, rec, pg, tg, onSave, opts = { goals: true }) {
       if (act === 'yn') { w[el.dataset.k] = el.dataset.v === '1'; on(`[data-act=yn][data-k=${el.dataset.k}]`, el); }
       if (act === 'word') { g.word = el.dataset.w; on('.chip.word', el); wrap.querySelector('#whint').textContent = WORD_HINT[g.word]; if (opts.quick) { Q.p = null; Q.move = ''; g.what = ''; g.measure = ''; } refresh(); }
       if (act === 'fuel') { const k = el.dataset.k; fuelOn.has(k) ? fuelOn.delete(k) : fuelOn.add(k); el.classList.toggle('on', fuelOn.has(k)); }
-      if (act === 'qp') { Q.p = +el.dataset.v; Q.move = ''; g.measure = ''; if (!g.when) g.when = PRESETS[g.word][Q.p].when || ''; setWhat(); refresh(); }
+      if (act === 'qp') { Q.p = +el.dataset.v; Q.move = ''; const P = PRESETS[g.word][Q.p]; g.measure = P.how.length === 1 ? P.how[0] : ''; g.when = P.whens.length === 1 ? P.whens[0] : ''; setWhat(); refresh(); }
       if (act === 'qm') { Q.move = el.dataset.v; setWhat(); refresh(); }
       if (act === 'qh') { g.measure = el.dataset.v; refresh(); }
       if (act === 'qw') { g.when = el.dataset.v; refresh(); }

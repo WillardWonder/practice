@@ -8,7 +8,7 @@ import { WORDS, FACES, isHere, needsSizes, sizeRows, bindSizeRows, readSizeRows,
 import { TEAM_NAME, MOTTO } from './config.js';
 import { loadTeamConfigs, teamCfg } from './team.js';
 import { listTeams, inTeam, isGirl, teamById, memberFields } from './teams.js';
-import { FUEL, fuelPatch, PRESETS, WHENS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
+import { FUEL, fuelPatch, PRESETS, needsMove, fill, todayMoves, moveChoices } from './goalkit.js';
 
 const KEY = 'practice-tablet';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -242,40 +242,52 @@ export async function viewTablet(app) {
     const sentence = () => {
       if (!g.word) return 'Today I will…';
       const what = preset ? fill(preset.t, move || (needsMove(preset) ? '___' : '')) : '___';
-      return `Today I will be <b>${g.word.toLowerCase()}</b>: I will ${what}${g.measure ? ', ' + esc(g.measure) : ''}${g.when ? ', ' + esc(g.when) : ''}.`;
+      return `Today I will be <b>${g.word.toLowerCase()}</b>: I will ${esc(what)}${g.measure ? ', ' + esc(g.measure) : ''}${g.when ? ', ' + esc(g.when) : ''}.`;
     };
     const big = (items, attr) => `<div class="tab-pick">${items.map(([v, l, sub]) => `<button data-${attr}="${esc(v)}"><b>${l}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+    const cap = (x) => x[0].toUpperCase() + x.slice(1);
+    const hist = []; // steps she has been on, for Back
+    const go = (next) => { hist.push(step); step = next; draw(); };
+    // After the move: skip "how many" / "when" when there is only one choice.
+    const afterMove = () => { if (preset.how.length === 1) { g.measure = preset.how[0]; return afterHow(); } go('how'); };
+    const afterHow = () => { if (preset.whens.length === 1) { g.when = preset.whens[0]; return go('done'); } go('when'); };
+    const back = () => {
+      step = hist.pop() || 'word';
+      if (step === 'word') { preset = null; move = ''; g.measure = ''; g.when = ''; }
+      if (step === 'what') { preset = null; move = ''; g.measure = ''; g.when = ''; }
+      if (step === 'move') { move = ''; g.measure = ''; g.when = ''; }
+      if (step === 'how') { g.measure = ''; g.when = ''; }
+      if (step === 'when') g.when = '';
+      draw();
+    };
     const draw = () => {
       idle(45000);
       let body = '';
       if (step === 'met') body = `<div class="tab-sub">Your last goal:</div><div class="tab-last">${esc(last.goal.word ? last.goal.word.toUpperCase() + ': ' : '')}${esc(last.goal.what)}${last.goal.measure ? ', ' + esc(last.goal.measure) : ''}${last.goal.when ? ', ' + esc(last.goal.when) : ''}</div>
         <div class="tab-sub" style="margin-top:14px">Did you hit it?</div>${big([['1', '✓ Yes'], ['0', 'Not yet']], 'met')}`;
-      if (step === 'word') body = `<div class="tab-sub">1. Pick your word for today</div>${big(Object.keys(PRESETS).map(w => [w, w, WORD_SUB[w]]), 'w')}`;
-      if (step === 'what') body = `<div class="tab-sub">2. What will you do?</div>${big(PRESETS[g.word].map((p, i) => [i, esc(fill(p.t, needsMove(p) ? '<i>a move</i>' : '')).replace('&lt;i&gt;a move&lt;/i&gt;', '<i>a move</i>')]), 'p')}`;
+      if (step === 'word') body = `<div class="tab-sub">Pick your word for today</div>${big(Object.keys(PRESETS).map(w => [w, w, WORD_SUB[w]]), 'w')}`;
+      if (step === 'what') body = `<div class="tab-sub">What will you do?</div>${big(PRESETS[g.word].map((p, i) => [i, needsMove(p) ? esc(fill(p.t, '\u0001')).replace('\u0001', '<i>a move</i>') : esc(p.t)]), 'p')}`;
       if (step === 'move') body = `<div class="tab-sub">Which move?${movesCache.length ? ' <span class="muted">⭐ = in today\'s practice</span>' : ''}</div>${big(moves.map(({ m, today: t }) => [m, (t ? '⭐ ' : '') + esc(m)]), 'mv')}`;
-      if (step === 'how') body = `<div class="tab-sub">3. How many / how often?</div>${big(preset.how.map(h => [h, esc(h)]), 'h')}`;
-      if (step === 'when') body = `<div class="tab-sub">4. When?</div>${big(WHENS.map(w => [w, esc(w[0].toUpperCase() + w.slice(1)) + (preset?.when === w ? ' ⭐' : '')]), 'wh')}`;
+      if (step === 'how') body = `<div class="tab-sub">How many / how often?</div>${big(preset.how.map(h => [h, esc(cap(h))]), 'h')}`;
+      if (step === 'when') body = `<div class="tab-sub">When?</div>${big(preset.whens.map(w => [w, esc(cap(w))]), 'wh')}`;
       if (step === 'done') body = `<div class="tab-sub">That's your goal. Go get it! 💪</div>`;
       $('#tbody').innerHTML = `<div class="tab-step tab-goalstep">
         <h1 class="tab-hi">${step === 'met' ? `Hey ${esc(a.first)}!` : 'Your goal today'}</h1>
         ${step !== 'met' ? `<div class="tab-sentence">${sentence()}</div>` : ''}
         ${body}
-        <div class="tab-actions">${step !== 'word' && step !== 'met' ? '<button class="tab-btn ghost" data-back>‹ Back</button>' : ''}<button class="tab-btn ghost" data-skip>Skip</button>${step === 'done' ? '<button class="tab-btn go" data-done>Done ✓</button>' : ''}</div></div>`;
+        <div class="tab-actions">${hist.length ? '<button class="tab-btn ghost" data-back>‹ Back</button>' : ''}<button class="tab-btn ghost" data-skip>Skip</button>${step === 'done' ? '<button class="tab-btn go" data-done>Done ✓</button>' : ''}</div></div>`;
     };
-    const order = ['word', 'what', 'move', 'how', 'when', 'done'];
-    const back = () => { let i = order.indexOf(step) - 1; if (order[i] === 'move' && !needsMove(preset)) i--; step = order[Math.max(0, i)];
-      if (step === 'word') { preset = null; move = ''; g.measure = ''; g.when = ''; } if (step === 'what') { move = ''; g.measure = ''; } if (step === 'how') g.when = ''; if (step === 'move') g.measure = ''; draw(); };
     draw();
     $('#tbody').onclick = async (e) => {
       const t = (sel) => e.target.closest(sel);
       if (t('[data-skip]')) return thanks(a);
       if (t('[data-back]')) return back();
       if (t('[data-met]')) { met = t('[data-met]').dataset.met === '1'; const { id, updatedAt, by, ...rest } = last; store.put('weighins', last.id, { ...rest, met }).catch(() => {}); step = 'word'; return draw(); }
-      if (t('[data-w]')) { g.word = t('[data-w]').dataset.w; step = 'what'; return draw(); }
-      if (t('[data-p]')) { preset = PRESETS[g.word][+t('[data-p]').dataset.p]; step = needsMove(preset) ? 'move' : 'how'; return draw(); }
-      if (t('[data-mv]')) { move = t('[data-mv]').dataset.mv; step = 'how'; return draw(); }
-      if (t('[data-h]')) { g.measure = t('[data-h]').dataset.h; step = 'when'; return draw(); }
-      if (t('[data-wh]')) { g.when = t('[data-wh]').dataset.wh; step = 'done'; return draw(); }
+      if (t('[data-w]')) { g.word = t('[data-w]').dataset.w; return go('what'); }
+      if (t('[data-p]')) { preset = PRESETS[g.word][+t('[data-p]').dataset.p]; if (needsMove(preset)) return go('move'); return afterMove(); }
+      if (t('[data-mv]')) { move = t('[data-mv]').dataset.mv; return afterMove(); }
+      if (t('[data-h]')) { g.measure = t('[data-h]').dataset.h; return afterHow(); }
+      if (t('[data-wh]')) { g.when = t('[data-wh]').dataset.wh; return go('done'); }
       if (t('[data-done]')) {
         await save(a.id, { goal: { word: g.word, what: fill(preset.t, move), measure: g.measure, when: g.when, date: today(), quick: true } }).catch(() => {});
         thanks(a);

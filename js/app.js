@@ -56,9 +56,10 @@ async function route() {
   if (name === '' && can(user, 'edit')) { shell('', ''); return viewToday(); }
   // Athletes only get Home, Practices and Live; the roster, weights and history are staff-only.
   if (user.role === 'athlete' && ['roster', 'weighin', 'checkins', 'meets', 'lineup', 'phototest', 'sizes', 'paper', 'kiosk', 'boys', 'teams', 'setup', 'history', 'library', 'admin', 'today', 'edit', 'new', 'run'].includes(name)) { location.replace('#/'); return; }
+  if (user.role === 'viewer' && name === 'matches') { location.replace('#/'); return; } // reviews are private to the wrestler and coaches
   const views = {
     '': viewHome, practices: viewPractices, p: viewPractice, edit: viewEdit, new: viewNew, run: viewRun, live: viewLiveRun,
-    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, teams: () => { shell('roster', ''); import('./teamspage.js').then(m => m.viewTeams($('main'), user)); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
+    room: viewRoom, now: viewNow, roster: () => { shell('roster', ''); viewRoster($('main'), user); }, weighin: () => { shell('roster', ''); viewWeighIn($('main'), user); }, lineup: () => { shell('roster', ''); viewLineup($('main'), user); }, setup: () => { shell('roster', ''); viewTeamSetup($('main'), user); }, boys: () => { shell('roster', ''); viewBoys($('main'), user); }, teams: () => { shell('roster', ''); import('./teamspage.js').then(m => m.viewTeams($('main'), user)); }, matches: (mid) => { shell(user.role === 'athlete' ? 'matches' : 'roster', ''); import('./matches.js').then(m => m.viewMatches($('main'), user, mid)); }, phototest: () => { shell('roster', ''); viewPhotoTest($('main'), user); }, today: () => { shell('', ''); viewToday(); }, checkins: () => { shell('roster', ''); viewCheckins($('main'), user, id); }, kiosk: () => { shell('roster', ''); viewKiosk($('main'), user); }, meets: () => { shell('roster', ''); viewMeets($('main'), user, id); }, sizes: () => { shell('roster', ''); viewSizes($('main'), user); }, paper: () => { shell('roster', ''); viewPaper($('main'), user); }, library: viewLibrary, history: id ? viewRunDetail : viewHistory, admin: viewAdmin, check: viewCheck,
   };
   (views[name] || viewHome)(id);
 }
@@ -77,7 +78,7 @@ const initials = (u) => ((u.name || u.email || '?').split(/[\s@.]+/).filter(Bool
 function shell(active, inner) {
   // Coaches: three places. Today (check-in → practice → start), Plans (practices, library, history), Team (roster & tools).
   let tabs = can(user, 'edit') ? [['', 'Today'], ['practices', 'Plans'], ['roster', 'Team']]
-    : user.role === 'athlete' ? [['', 'Home'], ['practices', 'Practices'], ['now', 'Live']]
+    : user.role === 'athlete' ? [['', 'Home'], ['matches', 'My matches'], ['practices', 'Practices'], ['now', 'Live']]
     : [['', 'Home'], ['practices', 'Practices'], ['now', 'Live'], ['roster', 'Team']];
   app.innerHTML = `
     ${!isFirebase ? `<div class="demo-banner">Local Demo mode: data stays in this browser only. ${user.role !== 'owner' ? '' : ''}Preview as:
@@ -244,6 +245,7 @@ async function viewHome() {
       <a class="q3" href="#/new/blank"><span class="q3-ic" style="--c:#3b82f6">＋</span><span>Build a new one</span></a>
       <button class="q3" data-dictate><span class="q3-ic" style="--c:#a78bfa">🎤</span><span>Say it, AI builds it</span></button>
     </div>` : ''}
+    ${user.role === 'athlete' ? `<a class="todaybar" href="#/matches/new"><span class="tb-ic">🎥</span><span class="grow"><b>Review a match</b><span class="small">Rate yourself, talk it through, add the video</span></span><span class="tb-go">›</span></a>` : ''}
     ${todays.length ? `<div class="section-title">Today</div><div class="plist">${todays.map(prow).join('')}</div>` : ''}
     <div class="section-title">${coach ? 'Saved practices' : 'Practices'}</div>
     ${saved.length ? `<div class="plist">${saved.map(prow).join('')}</div>${active.length > saved.length + todays.length ? '<a class="btn" href="#/practices" style="margin-top:10px">See all practices →</a>' : ''}`
@@ -722,7 +724,9 @@ async function viewAdmin() {
       <div class="card stack"><b>Drill library</b><div class="small muted">Loads last season's full drill list into the shared library. Drills already there are skipped.</div><button class="btn" id="seedD">Load drill library</button></div>
       <div class="card stack"><b>Check permissions</b><div class="small muted">Runs real read and write checks against Firebase as you. Sign in as each test account and run it to confirm each role.</div><a class="btn" href="#/check">Run access check</a></div>
     </div>`;
-  $$('[data-approve]').forEach(b => b.onclick = async () => { try { await store.setUser(b.dataset.approve, { role: b.dataset.r }); toast(`Approved as ${ROLE_LABEL[b.dataset.r]}`, 'success'); viewAdmin(); } catch (e) { toast(e.code || e.message, 'error'); } });
+  $$('[data-approve]').forEach(b => b.onclick = async () => { try { await store.setUser(b.dataset.approve, { role: b.dataset.r }); toast(`Approved as ${ROLE_LABEL[b.dataset.r]}`, 'success');
+      if (b.dataset.r === 'athlete') { const u = users.find(x => x.uid === b.dataset.approve) || { uid: b.dataset.approve }; const { connectNewLogin } = await import('./matches.js'); return connectNewLogin(u, viewAdmin); }
+      viewAdmin(); } catch (e) { toast(e.code || e.message, 'error'); } });
   $('#invcopy').onclick = async () => { const t = $('#invmsg').value; try { await navigator.clipboard.writeText(t); toast('Copied. Paste it into a text or email.', 'success'); } catch { $('#invmsg').select(); } };
   $$('[data-uid]').forEach(s => s.onchange = async () => { try { await store.setUser(s.dataset.uid, { role: s.value }); toast('Role updated', 'success'); } catch (e) { toast(e.code || e.message, 'error'); } });
   $('#sitef').onsubmit = async (e) => { e.preventDefault(); try { await store.saveSite($('#sitename').value.trim()); sitesCache = null; clearTeams(); viewAdmin(); } catch (err) { toast(err.code || err.message, 'error'); } };
